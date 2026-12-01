@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DotNet_Project.Data;
 using DotNet_Project.DTOs;
+using DotNet_Project.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace DotNet_Project.Services;
@@ -197,6 +198,27 @@ public class WellbeingReportDataService(ApplicationDbContext db) : IWellbeingRep
 
         var latestRelaxationUtc = exercises.Count > 0 ? exercises.Max(e => e.CompletedAt) : (DateTime?)null;
 
+        // Child Buddy conversations (typed and spoken). Only aggregate signals leave this block.
+        var childMessages = await db.ChatMessages
+            .AsNoTracking()
+            .Where(m => m.ChildProfileId == childProfileId &&
+                        m.Sender == "child" &&
+                        m.CreatedAt >= startUtc &&
+                        m.CreatedAt < endExclusiveUtc)
+            .Select(m => new { m.ConversationId, m.Message })
+            .ToListAsync(cancellationToken);
+
+        var voiceSessionCount = await db.VoiceSessions
+            .AsNoTracking()
+            .CountAsync(s => s.ChildProfileId == childProfileId &&
+                             s.VoiceMode == VoiceModes.ChildBuddy &&
+                             s.TurnCount > 0 &&
+                             s.StartedAt >= startUtc &&
+                             s.StartedAt < endExclusiveUtc, cancellationToken);
+
+        var conversation = ConversationSignalAnalyzer.Analyze(
+            childMessages.Select(m => (m.ConversationId, m.Message)), voiceSessionCount);
+
         // 5. Coverage & Missing Data (missing != negative)
         var missingSources = new List<string>();
         if (moods.Count == 0) missingSources.Add("MoodEntries");
@@ -307,6 +329,7 @@ public class WellbeingReportDataService(ApplicationDbContext db) : IWellbeingRep
                 CategoryCounts = activityCounts,
                 ActivityDates = activityDates
             },
+            Conversation = conversation,
             EvidenceRecords = evidenceRecords,
             Limitations = limitations
         };

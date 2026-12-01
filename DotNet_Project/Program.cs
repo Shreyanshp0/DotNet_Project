@@ -104,6 +104,7 @@ builder.Services.AddScoped<IWeeklyInsightService, WeeklyInsightService>();
 builder.Services.AddScoped<ISupportRequestService, SupportRequestService>();
 builder.Services.AddScoped<IWellbeingReportDataService, WellbeingReportDataService>();
 builder.Services.AddScoped<IWellbeingEvidenceService, WellbeingEvidenceService>();
+builder.Services.AddScoped<IParentGuidanceService, ParentGuidanceService>();
 builder.Services.AddScoped<IAIContextService, AIContextService>();
 builder.Services.AddScoped<IAIContextFormatter, AIContextFormatter>();
 builder.Services.AddScoped<IAIMemoryService, AIMemoryService>();

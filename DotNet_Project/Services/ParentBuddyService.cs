@@ -20,7 +20,8 @@ public class ParentBuddyService(
     IAIContextFormatter? contextFormatter = null,
     ILogger<ParentBuddyService>? logger = null,
     IAIMemoryService? aiMemoryService = null,
-    IActionPlanService? actionPlanService = null) : IParentBuddyService
+    IActionPlanService? actionPlanService = null,
+    IParentGuidanceService? guidanceService = null) : IParentBuddyService
 {
     public async Task<ChatSendMessageResponse> SendMessageAsync(string parentUserId, string message, string? conversationId, int? childProfileId = null)
     {
@@ -88,6 +89,23 @@ public class ParentBuddyService(
             catch (Exception ex)
             {
                 logger?.LogWarning(ex, "Failed to build parent AI context. Proceeding without context.");
+            }
+        }
+
+        if (childProfileId.HasValue && guidanceService is not null)
+        {
+            try
+            {
+                var guidance = guidanceService.FormatForAssistant(
+                    await guidanceService.GetOrGenerateAsync(parentUserId, childProfileId.Value));
+                if (!string.IsNullOrWhiteSpace(guidance))
+                {
+                    formattedContext = $"{guidance}\n\n{formattedContext}".TrimEnd();
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Failed to build parent guidance. Proceeding without it.");
             }
         }
 

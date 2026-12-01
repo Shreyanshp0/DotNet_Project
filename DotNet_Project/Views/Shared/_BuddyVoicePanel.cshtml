@@ -1,0 +1,91 @@
+@using DotNet_Project.Models
+@{
+    var isParent = User.IsInRole("Parent");
+    var children = ViewBag.Children as IReadOnlyList<ChildProfile> ?? new List<ChildProfile>();
+}
+<div class="voice-buddy-wrap py-0 d-none" id="voiceBuddyApp"
+     data-voice-mode="@(isParent ? "ParentBuddy" : "ChildBuddy")"
+     data-user-role="@(isParent ? "Parent" : "Child")"
+     data-storage-key="@(isParent ? "mindcare-parent-buddy-conversation-id" : "mindcare-buddy-conversation-id")"
+     data-fallback-url="@(isParent ? "/Parent/Buddy" : "/Child/Buddy")">
+    <div class="voice-shell">
+        <aside class="voice-sidebar @(isParent ? "voice-sidebar-parent" : "")">
+            <span class="eyebrow">@(isParent ? "Parent Voice Buddy" : "MindCare Voice Buddy")</span>
+            <h2 class="h3 mb-1">@(isParent ? "Talk about your child's report" : "Talk with MindCare Buddy")</h2>
+            <p class="text-muted small mb-2">
+                @if (isParent)
+                {
+                    <text>Choose your child, then ask what to do and what to avoid. Answers use their report and activity summaries.</text>
+                }
+                else
+                {
+                    <text>Your voice is turned into text so Buddy can listen and reply. The words are saved with your chats and help prepare wellbeing summaries for your parent. Raw audio is not saved.</text>
+                }
+            </p>
+            @if (isParent && children.Count > 0)
+            {
+                <div>
+                    <label for="voiceChildSelect" class="form-label small fw-semibold">Child context</label>
+                    <select id="voiceChildSelect" class="form-select form-select-sm">
+                        <option value="">General parenting (no specific child)</option>
+                        @foreach (var c in children)
+                        {
+                            <option value="@c.Id">@c.ChildName</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div>
+                <label for="voiceLanguageSelect" class="form-label small fw-semibold">Preferred language</label>
+                <select id="voiceLanguageSelect" class="form-select form-select-sm">
+                    <option value="English">English</option>
+                    <option value="Hindi">Hindi (हिंदी)</option>
+                    <option value="Hinglish">Hinglish</option>
+                </select>
+            </div>
+            <div>
+                <label for="voiceOutputSelect" class="form-label small fw-semibold">Speaker output</label>
+                <select id="voiceOutputSelect" class="form-select form-select-sm">
+                    <option value="">Default speaker</option>
+                </select>
+            </div>
+            <div class="alert alert-light border small mb-0 mt-auto">
+                @if (isParent)
+                {
+                    <text>Informational parenting support only; does not replace a pediatrician or counselor.</text>
+                }
+                else
+                {
+                    <text>Buddy is an AI companion, not a parent, doctor, or counselor. In immediate danger in India, talk to a trusted adult or call <strong>112</strong> or Childline <strong>1098</strong>.</text>
+                }
+            </div>
+        </aside>
+        <section class="voice-stage" aria-label="Voice session">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div class="voice-state-badge bg-light text-dark border" id="voiceStateBadge" aria-live="polite">
+                    <i class="bi bi-circle-fill small"></i>
+                    <span id="voiceStateText">Ready to start</span>
+                </div>
+                <div class="voice-level-meter" aria-label="Microphone audio level">
+                    <div class="voice-level-fill" id="voiceLevelFill"></div>
+                </div>
+            </div>
+            <div class="text-center my-3">
+                <div class="voice-avatar-ring @(isParent ? "voice-avatar-ring-parent" : "") mx-auto mb-3" id="voiceAvatarRing" aria-hidden="true">
+                    <i class="bi bi-mic-fill"></i>
+                </div>
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    <button type="button" id="voiceStartBtn" class="btn btn-primary"><i class="bi bi-mic-fill me-1"></i> Start Voice Conversation</button>
+                    <button type="button" id="voiceMuteBtn" class="btn btn-outline-secondary" disabled><i class="bi bi-mic-fill me-1"></i> Mute</button>
+                    <button type="button" id="voiceEndBtn" class="btn btn-outline-danger" disabled><i class="bi bi-stop-circle me-1"></i> End Conversation</button>
+                </div>
+            </div>
+            <div class="alert alert-warning d-none small" id="voiceErrorBox" role="alert"></div>
+            <div class="voice-transcript mt-2" id="voiceTranscript" aria-live="polite" aria-label="Voice transcript">
+                <p class="text-muted small mb-0" data-empty-hint>Press "Start Voice Conversation" when you are ready to talk.</p>
+            </div>
+            <div id="voiceCapabilityHost" class="mt-2" aria-live="polite"></div>
+            <div id="voiceAudioHost" class="visually-hidden"></div>
+        </section>
+    </div>
+</div>

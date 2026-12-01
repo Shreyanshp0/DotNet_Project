@@ -29,7 +29,8 @@ public class VoiceContextService(
     IAIMemoryService aiMemoryService,
     IActionPlanService actionPlanService,
     IChatService chatService,
-    IParentBuddyService parentBuddyService) : IVoiceContextService
+    IParentBuddyService parentBuddyService,
+    IParentGuidanceService? guidanceService = null) : IVoiceContextService
 {
     public async Task<VoiceContextResponse?> BuildVoiceContextAsync(
         VoiceSession session,
@@ -110,6 +111,17 @@ public class VoiceContextService(
             formattedParent = string.IsNullOrWhiteSpace(formattedParent)
                 ? parentMemBlock
                 : $"{formattedParent}\n\n{parentMemBlock}";
+        }
+
+        // Report guidance goes first so it survives any downstream length limit.
+        if (session.ChildProfileId.HasValue && guidanceService is not null)
+        {
+            var guidance = guidanceService.FormatForAssistant(
+                await guidanceService.GetOrGenerateAsync(session.UserId, session.ChildProfileId.Value, cancellationToken));
+            if (!string.IsNullOrWhiteSpace(guidance))
+            {
+                formattedParent = $"{guidance}\n\n{formattedParent}".TrimEnd();
+            }
         }
 
         return new VoiceContextResponse

@@ -29,6 +29,7 @@
                     }
                 </div>
             }
+            @await Html.PartialAsync("_ParentGuidance", ViewBag.Guidance as ParentGuidanceDto)
             <div class="dashboard-card text-center py-5">
                 <span class="eyebrow">MindCare wellbeing report</span>
                 <h2>No assessment submitted yet</h2>
@@ -151,6 +152,8 @@
                 </div>
             </div>
         }
+        @await Html.PartialAsync("_ParentGuidance", ViewBag.Guidance as ParentGuidanceDto)
+
         @await Html.PartialAsync("_ReportFindingsPartial", Model.Findings)
 
         <div class="row g-4 report-section">

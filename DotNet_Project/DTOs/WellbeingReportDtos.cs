@@ -141,6 +141,7 @@ public sealed class WellbeingReportData
     public JournalStatistics Journal { get; init; } = new();
     public AssessmentStatistics Assessment { get; init; } = new();
     public ActivityStatistics Activity { get; init; } = new();
+    public ConversationStatistics Conversation { get; init; } = new();
     public List<EvidenceRecordItem> EvidenceRecords { get; init; } = new();
     public List<string> Limitations { get; init; } = new();
 }

@@ -1,0 +1,40 @@
+@model DotNet_Project.DTOs.ParentGuidanceDto?
+@if (Model is not null)
+{
+    var talk = Model.Evidence.Conversations;
+    <section class="dashboard-card mb-4" aria-labelledby="parentGuidanceTitle">
+        <span class="card-kicker">Current guidance · last 7 days and latest assessment</span>
+        <h2 id="parentGuidanceTitle" class="h4">What to do next</h2>
+        @if (Model.NeedsCheckInNow)
+        {
+            <div class="alert alert-danger" role="alert">@Model.Content.Headline</div>
+        }
+        else
+        {
+            <p>@Model.Content.Headline</p>
+        }
+        @if (Model.Content.Observations.Count > 0)
+        {
+            <ul class="small text-muted">
+                @foreach (var item in Model.Content.Observations) { <li>@item</li> }
+            </ul>
+        }
+        <div class="row g-4">
+            <div class="col-md-6">
+                <h3 class="h6 text-success"><i class="bi bi-check-circle-fill" aria-hidden="true"></i> What to do</h3>
+                <ul>@foreach (var item in Model.Content.WhatToDo) { <li>@item</li> }</ul>
+            </div>
+            <div class="col-md-6">
+                <h3 class="h6 text-danger"><i class="bi bi-x-circle-fill" aria-hidden="true"></i> What not to do</h3>
+                <ul>@foreach (var item in Model.Content.WhatNotToDo) { <li>@item</li> }</ul>
+            </div>
+        </div>
+        <p class="mb-2"><strong>When to seek help:</strong> @Model.Content.WhenToSeekHelp</p>
+        <p class="small text-muted">
+            Buddy activity: @talk.ChildMessageCount child messages in @talk.ConversationCount conversations, @talk.VoiceSessionCount voice sessions.
+            @(Model.IsAiGenerated ? "AI-generated" : "Rule-based (AI unavailable)") guidance, not professionally reviewed.
+        </p>
+        <a class="btn btn-primary btn-sm" href="/Parent/Buddy?childId=@Model.ChildProfileId"><i class="bi bi-chat-dots me-1"></i> Ask Parent Buddy</a>
+        <a class="btn btn-outline-primary btn-sm" href="/Parent/Buddy?childId=@Model.ChildProfileId&amp;mode=voice"><i class="bi bi-mic-fill me-1"></i> Talk about this</a>
+    </section>
+}

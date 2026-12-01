@@ -169,6 +169,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (muteBtn) muteBtn.disabled = !active;
         if (endBtn) endBtn.disabled = !active;
         if (langSelect) langSelect.disabled = active || nextState === STATES.RequestingPermission;
+        if (childSelect) childSelect.disabled = active || nextState === STATES.RequestingPermission;
     };
 
     const showError = (msg) => {
@@ -295,6 +296,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await notifyEndSession(status, false);
         activeSession = null;
         setState(STATES.Completed);
+        document.dispatchEvent(new CustomEvent('mindcare:voice-ended'));
     };
 
     startBtn?.addEventListener('click', async () => {

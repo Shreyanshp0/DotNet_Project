@@ -41,6 +41,13 @@ from packages.core.config import Settings
 
 logger = logging.getLogger("mindcare-voice-agent")
 
+# Parent requests for advice are answered from the report guidance in the session context.
+_PARENT_ADVICE_RE = re.compile(
+    r"\b(what\s+(?:should|can)\s+i\s+(?:not\s+)?(?:do|avoid|say)|what\s+not\s+to\s+(?:do|say)|"
+    r"how\s+(?:can|should|do)\s+i\s+(?:help|support))\b",
+    re.IGNORECASE,
+)
+
 
 def validate_agent_mode(mode: str, settings: Settings) -> AgentMode:
     allowed = {m.strip() for m in settings.mindcare_allowed_agent_modes.split(",") if m.strip()}
@@ -239,6 +246,9 @@ class MindCareAssistant(Agent):
                 requires_capability=True,
                 conversational_reply=safety.immediate_danger_response(self._mode, lang),
             )
+
+        if self._mode == "parent_buddy" and _PARENT_ADVICE_RE.search(user_text):
+            return MainAIDecision(requires_capability=False)
 
         if self._worker_runtime is not None:
             role = "Parent" if self._mode == "parent_buddy" else "Child"

@@ -307,6 +307,16 @@ document.addEventListener('DOMContentLoaded', () => {
         button.addEventListener('click', () => sendMessage(button.textContent.trim()));
     });
 
+    // Show what was just said by voice once the session ends.
+    document.addEventListener('mindcare:voice-ended', () => {
+        setTimeout(async () => {
+            const stored = sessionStorage.getItem(idKey);
+            if (stored) setActiveConversationId(stored);
+            await loadConversationMessages(activeId);
+            await refreshConversationList(false);
+        }, 800);
+    });
+
     newConvBtn?.addEventListener('click', async () => {
         const prevId = activeId;
         const token = getCsrfToken();

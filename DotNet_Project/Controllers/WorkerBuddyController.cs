@@ -252,6 +252,23 @@ public class WorkerBuddyController(
 
         var correlationId = $"corr-{Guid.NewGuid():N}"[..16];
         var effectiveChildId = resolved.ChildProfileId ?? childProfileId;
+
+        if (role == "Parent" && WorkerRequestRouter.IsParentAdviceRequest(trimmedMsg))
+        {
+            var advice = await parentBuddyService.SendMessageAsync(userId, trimmedMsg, convId, effectiveChildId);
+            return Ok(new WorkerBuddyTurnResponse
+            {
+                ConversationId = advice.ConversationId,
+                TaskId = $"chat-{Guid.NewGuid():N}"[..13],
+                TaskStatus = "completed",
+                HandledByWorker = false,
+                RoutingCategory = WorkerRoutingCategories.OrdinaryConversation,
+                RoutingStatus = WorkerRoutingStatuses.OrdinaryChat,
+                CorrelationId = correlationId,
+                Reply = advice.BuddyReply?.Message ?? string.Empty
+            });
+        }
+
         var executionToken = executionTokenService?.IssueToken(
             userId, role, convId, effectiveChildId, resolved.AuthorizedChildIds);
 

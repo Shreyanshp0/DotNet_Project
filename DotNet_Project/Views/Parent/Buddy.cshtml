@@ -1,5 +1,8 @@
 @{ ViewData["Title"] = "Parent Buddy"; }
-@section Styles { <link rel="stylesheet" href="~/css/buddy.css" asp-append-version="true" /> }
+@section Styles {
+    <link rel="stylesheet" href="~/css/buddy.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/voice-buddy.css" asp-append-version="true" />
+}
 <div class="buddy-page"
      id="buddyApp"
      data-conversations-endpoint="/api/parent-buddy/conversations"
@@ -13,7 +16,11 @@
     <div class="container buddy-container">
         <div class="buddy-toolbar">
             <a class="back-link" asp-controller="Parent" asp-action="Index"><i class="bi bi-arrow-left"></i> Back to Parent Dashboard</a>
-            <div class="d-flex flex-wrap gap-2">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Buddy interaction mode">
+                <button type="button" class="btn btn-primary" data-buddy-mode="chat"><i class="bi bi-chat-dots me-1"></i> Chat</button>
+                <button type="button" class="btn btn-outline-primary" data-buddy-mode="voice"><i class="bi bi-mic-fill me-1"></i> Voice</button>
+            </div>
+            <div class="d-flex flex-wrap gap-2" data-chat-only>
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="toggleExpandBuddy">
                     <i class="bi bi-arrows-angle-expand me-1"></i> Expand view
                 </button>
@@ -29,7 +36,7 @@
                     <span class="eyebrow">Parent guidance space</span>
                 </div>
                 <h1>Parent Buddy</h1>
-                <p>Ask everyday parenting questions and explore supportive communication ideas. Parent Buddy does not access your child's private chats or journals.</p>
+                <p>Ask everyday parenting questions and explore supportive communication ideas. With a child selected, it uses their wellbeing report and topic summaries, not the text of their journals or chats.</p>
 
                 @if (ViewBag.Children is IReadOnlyList<DotNet_Project.Models.ChildProfile> children && children.Count > 0)
                 {
@@ -91,6 +98,12 @@
                 </div>
             </section>
         </div>
+        <partial name="_BuddyVoicePanel" />
     </div>
 </div>
-@section Scripts { <script src="~/js/buddy.js" asp-append-version="true"></script> }
+@section Scripts {
+    <script src="~/js/buddy.js" asp-append-version="true"></script>
+    <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.11.4/dist/livekit-client.umd.min.js"></script>
+    <script src="~/js/voice-buddy.js" asp-append-version="true"></script>
+    <script src="~/js/buddy-modes.js" asp-append-version="true"></script>
+}

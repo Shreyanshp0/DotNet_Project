@@ -22,7 +22,8 @@ public class ParentController(
     IWeeklyInsightService weeklyInsightService,
     ISupportRequestService supportRequestService,
     IDailyWellbeingAnalysisService? dailyAnalysisService = null,
-    IWellbeingReportDataService? reportDataService = null) : Controller
+    IWellbeingReportDataService? reportDataService = null,
+    IParentGuidanceService? guidanceService = null) : Controller
 {
     private const string CredentialsTempDataKey = "ChildCredentials";
 
@@ -612,6 +613,7 @@ public class ParentController(
 
         if (assessment is null)
         {
+            await LoadGuidanceAsync(parentId, activeChild?.Id);
             return View();
         }
 
@@ -624,6 +626,7 @@ public class ParentController(
             }
             catch
             {
+                await LoadGuidanceAsync(parentId, assessment.ChildProfileId);
                 return View();
             }
         }
@@ -808,5 +811,11 @@ public class ParentController(
 
         var history = await parentService.GetChildChatHistoryAsync(parentId, activeChild.Id, conversationId);
         return View(history ?? new ParentChildChatHistoryResponse { ChildProfileId = activeChild.Id, ChildName = activeChild.ChildName });
+    }
+
+    private async Task LoadGuidanceAsync(string parentId, int? childId)
+    {
+        if (guidanceService is null || childId is null) return;
+        ViewBag.Guidance = await guidanceService.GetOrGenerateAsync(parentId, childId.Value, HttpContext.RequestAborted);
     }
 }

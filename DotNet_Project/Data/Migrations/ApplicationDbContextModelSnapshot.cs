@@ -699,6 +699,41 @@ namespace DotNet_Project.Data.Migrations
                     b.ToTable("ParentChatMessages");
                 });
 
+            modelBuilder.Entity("DotNet_Project.Models.ParentGuidanceReport", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ChildProfileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("GeneratedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsAiGenerated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChildProfileId", "GeneratedAt");
+
+                    b.ToTable("ParentGuidanceReports");
+                });
+
             modelBuilder.Entity("DotNet_Project.Models.SupportRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -1529,6 +1564,17 @@ namespace DotNet_Project.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("ParentUser");
+                });
+
+            modelBuilder.Entity("DotNet_Project.Models.ParentGuidanceReport", b =>
+                {
+                    b.HasOne("DotNet_Project.Models.ChildProfile", "ChildProfile")
+                        .WithMany()
+                        .HasForeignKey("ChildProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ChildProfile");
                 });
 
             modelBuilder.Entity("DotNet_Project.Models.SupportRequest", b =>

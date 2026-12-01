@@ -15,6 +15,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<JournalSentimentAnalysis> JournalSentimentAnalyses => Set<JournalSentimentAnalysis>();
     public DbSet<AIReport> AIReports => Set<AIReport>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<ParentGuidanceReport> ParentGuidanceReports => Set<ParentGuidanceReport>();
     public DbSet<ExerciseSession> ExerciseSessions => Set<ExerciseSession>();
     public DbSet<WeeklyInsight> WeeklyInsights => Set<WeeklyInsight>();
     public DbSet<SupportRequest> SupportRequests => Set<SupportRequest>();
@@ -45,6 +46,12 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.Property(x => x.GradeOrAgeGroup).HasMaxLength(100);
             e.HasOne(x => x.ParentUser).WithMany(x => x.ParentChildProfiles).HasForeignKey(x => x.ParentUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ChildUser).WithOne(x => x.ChildProfile).HasForeignKey<ChildProfile>(x => x.ChildUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<ParentGuidanceReport>(e =>
+        {
+            e.Property(x => x.SourceFingerprint).HasMaxLength(64).IsRequired();
+            e.HasOne(x => x.ChildProfile).WithMany().HasForeignKey(x => x.ChildProfileId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ChildProfileId, x.GeneratedAt });
         });
         builder.Entity<MoodEntry>(e =>
         {
