@@ -154,7 +154,7 @@ pip install -r requirements.txt
 
 ---
 
-### Step 3: Start All Services (4 Separate Terminals)
+### Step 3: Start All Services (5 Separate Terminals)
 
 **Terminal 1 — Local LiveKit Server (`127.0.0.1:7880`):**
 ```bash
@@ -176,13 +176,20 @@ source .venv/bin/activate
 python -m apps.agent.main dev
 ```
 
-**Terminal 4 — MindCare ASP.NET Core Web App (`http://localhost:5195`):**
+**Terminal 4 — Worker Agent service (`127.0.0.1:8001`).** Required for "take me to the report" style navigation, report and history questions, and actions in both chat and voice. Without it Buddy still chats but cannot navigate.
+```bash
+cd voice-agent
+source .venv/bin/activate
+python -m apps.agent.worker.serve
+```
+
+**Terminal 5 — MindCare ASP.NET Core Web App (`http://localhost:5195`):**
 ```bash
 cd DotNet_Project
 dotnet restore
 dotnet run
 ```
-*(If you only want the web app without Voice Buddy, you only need Terminal 4.)*
+*(For text chat only, start Terminals 4 and 5. Voice also needs Terminals 1 to 3. `MINDCARE_SERVICE_TOKEN` must be identical in `DotNet_Project/.env` and `voice-agent/.env`.)*
 
 ### Health Checks
 - **ASP.NET Core:** `GET http://localhost:5195/health` (returns SQLite status, `liveKitConfigured`, and `activeVoiceSessions`)
