@@ -157,6 +157,9 @@ public sealed class MindCareResolvedContextDto
     [JsonPropertyName("available_categories")]
     public List<string> AvailableCategories { get; set; } = new();
 
+    [JsonPropertyName("pending_support_requests_count")]
+    public int PendingSupportRequestsCount { get; set; }
+
     [JsonPropertyName("conversation_context")]
     public ConversationContextDto? ConversationContext { get; set; }
 }

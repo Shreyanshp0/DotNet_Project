@@ -26,6 +26,7 @@ _INTENT_TO_CAPABILITIES: dict[tuple[IntentType, str], list[str]] = {
     (IntentType.ASSESSMENT, "get_history"): ["assessment.get_history"],
     (IntentType.ASSESSMENT, "submit"): ["assessment.submit"],
     (IntentType.INSIGHTS, "get_weekly"): ["insights.get_weekly"],
+    (IntentType.INSIGHTS, "compare_weekly"): ["insights.get_weekly"],
     (IntentType.INSIGHTS, "get_daily"): ["insights.get_daily_summary"],
     (IntentType.INSIGHTS, "get_latest_report"): ["reports.get_latest"],
     (IntentType.INSIGHTS, "get_child"): ["insights.get_child_summary"],
@@ -34,11 +35,15 @@ _INTENT_TO_CAPABILITIES: dict[tuple[IntentType, str], list[str]] = {
     (IntentType.PARENT_DASHBOARD, "list_children"): ["parent.get_linked_children"],
     (IntentType.PARENT_DASHBOARD, "get_child_summary"): ["parent.get_child_summary"],
     (IntentType.PARENT_DASHBOARD, "get_weekly"): ["insights.get_weekly"],
+    (IntentType.PARENT_DASHBOARD, "compare_weekly"): ["insights.get_weekly"],
     (IntentType.PARENT_DASHBOARD, "get_daily"): ["insights.get_daily_summary"],
     (IntentType.PARENT_DASHBOARD, "get_latest_report"): ["reports.get_latest"],
     (IntentType.PARENT_DASHBOARD, "get_mood_trends"): ["mood.get_trends"],
     (IntentType.PARENT_DASHBOARD, "get_assessment_history"): ["assessment.get_history"],
+    (IntentType.PARENT_DASHBOARD, "create_action_plan"): ["action_plan.create"],
     (IntentType.PROFILE, "get_summary"): ["profile.get_current"],
+    (IntentType.PROFILE, "list_memories"): ["memory.list"],
+    (IntentType.PROFILE, "delete_memory"): ["memory.delete"],
 }
 
 

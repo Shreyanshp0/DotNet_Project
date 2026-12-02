@@ -77,6 +77,7 @@ class MindCareAssistant(Agent):
         on_navigation: Callable[[str], None] | None = None,
         conversation_id: str | None = None,
         on_navigation_event: Callable[[dict], None] | None = None,
+        on_approval_request: Callable[[dict], None] | None = None,
     ) -> None:
         validated_mode = validate_agent_mode(mode, settings)
         super().__init__(instructions=mindcare_prompts.instructions(validated_mode, settings))
@@ -109,6 +110,8 @@ class MindCareAssistant(Agent):
         self._pending_offer: str | None = None
         self._worker_runtime = worker_runtime
         self._on_navigation = on_navigation
+        self._on_approval_request = on_approval_request
+        self._pending_support_requests_count = 0
         self._on_navigation_event = on_navigation_event
         self._linked_children: list[LinkedChildContext] = []
         self._conversation_context: ConversationContextModel | None = None
@@ -186,6 +189,7 @@ class MindCareAssistant(Agent):
                             LinkedChildContext.model_validate(c)
                             for c in (wctx.get("linked_children") or [])
                         ]
+                        self._pending_support_requests_count = int(wctx.get("pending_support_requests_count") or 0)
                         raw_cc = wctx.get("conversation_context")
                         if isinstance(raw_cc, dict):
                             self._conversation_context = ConversationContextModel.model_validate(raw_cc)
@@ -217,7 +221,10 @@ class MindCareAssistant(Agent):
 
     async def on_enter(self) -> None:
         await self.load_backend_context()
-        await self.say_or_fallback(mindcare_prompts.greeting(self._mode, self._settings))
+        greet = mindcare_prompts.greeting(self._mode, self._settings)
+        if self._mode == "parent_buddy" and self._pending_support_requests_count > 0:
+            greet += f" By the way, you have {self._pending_support_requests_count} pending support request(s) from your child waiting for review."
+        await self.say_or_fallback(greet)
 
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
@@ -311,6 +318,8 @@ class MindCareAssistant(Agent):
                     elif self._on_navigation is not None:
                         self._on_navigation(worker_res.navigation_route)
                 if worker_res.requires_approval:
+                    if worker_res.approval_request is not None and self._on_approval_request is not None:
+                        self._on_approval_request(worker_res.approval_request.model_dump(mode="json"))
                     return MainAIDecision(
                         requires_capability=True,
                         conversational_reply="I've prepared that action. Please tap Confirm on your screen to approve it.",
@@ -387,7 +396,8 @@ class MindCareAssistant(Agent):
                     )
 
         req: CapabilityRequest | None = None
-        if self._pending_offer == "breathing.start":
+        if self._pending_offer in ("breathing.start", "game.start"):
+            offered = self._pending_offer
             self._pending_offer = None
             if re.search(r"\b(yes|yeah|sure|ok|okay|please|haan|हाँ)\b", user_text, re.IGNORECASE):
                 req = CapabilityRequest(
@@ -395,10 +405,10 @@ class MindCareAssistant(Agent):
                     mode=self._mode,
                     user_id=self._user_id or "local-user",
                     child_profile_id=self._child_profile_id,
-                    capability="breathing.start",
-                    parameters={"style": "Gentle", "durationMinutes": 3},
+                    capability=offered,
+                    parameters={"style": "Gentle", "durationMinutes": 3} if offered == "breathing.start" else {"gameType": "Grounding"},
                     language=lang,
-                    rationale="Child accepted offered breathing exercise.",
+                    rationale=f"Child accepted offered {offered} activity.",
                 )
 
         if req is None:
@@ -422,6 +432,24 @@ class MindCareAssistant(Agent):
                     requires_capability=True,
                     conversational_reply="It sounds like a lot is on your mind. Would you like to try a short breathing exercise together?",
                 )
+            if self._mode == "child_buddy" and self._intelligence is not None:
+                cue = self._intelligence.get_active_emotion_cue()
+                suggested = getattr(self._intelligence, "_suggested_activities", [])
+                if cue is not None and cue.uncertainty != "high":
+                    if cue.possible_state == "nervousness" and "breathing.start" not in suggested:
+                        self._pending_offer = "breathing.start"
+                        self._intelligence.note_suggested_activity("breathing.start")
+                        return MainAIDecision(
+                            requires_capability=True,
+                            conversational_reply="It sounds like you might be feeling a bit nervous. Would you like to try a short, calm breathing exercise together?",
+                        )
+                    if cue.possible_state == "frustration" and "game.start" not in suggested:
+                        self._pending_offer = "game.start"
+                        self._intelligence.note_suggested_activity("game.start")
+                        return MainAIDecision(
+                            requires_capability=True,
+                            conversational_reply="That sounds really frustrating. Would you like to try a quick 5-senses grounding activity to reset?",
+                        )
             return MainAIDecision(requires_capability=False)
 
         result = await self._orchestrator.dispatch(req)
@@ -549,6 +577,7 @@ class MindCareAssistant(Agent):
             memories=memories,
             summary=self._memory.summary if self._memory else "",
             guidance=self._intelligence.guidance() if self._intelligence else "",
+            age=self._session_context.age if self._session_context else None,
         )
         prepared.items[index] = messages[-1].model_copy(
             update={"content": [context, *messages[-1].content, "</untrusted_caller_utterance>"]}

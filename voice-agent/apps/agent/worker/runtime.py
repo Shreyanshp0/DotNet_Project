@@ -69,6 +69,7 @@ _APPROVED_NAV_ROUTES: frozenset[str] = frozenset({
     "/Parent/VoiceBuddy",
     "/Parent/ChildDetails",
     "/Parent/DailyActivity",
+    "/Home/Demo",
 })
 
 
@@ -145,6 +146,56 @@ _REPORT_FOLLOWUP_RE = re.compile(
     r"what\s+should\s+i\s+discuss|discuss\s+with\s+(?:him|her)|areas\s+for\s+support|recommendations?)\b",
     re.IGNORECASE,
 )
+
+
+def _normalize_nav_route_key(raw_key: str, input_text: str, user_role: str) -> str:
+    """Map natural-language or alias route keys to exact ASP.NET NavigationOpenPageHandler keys."""
+    rk = (raw_key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    text_low = (input_text or "").lower()
+    is_parent = user_role == "Parent"
+
+    aliases: dict[str, str] = {
+        "daily_insights": "parent_daily_summary" if is_parent else "child_insights",
+        "parent_daily_insights": "parent_daily_summary",
+        "daily_summary": "parent_daily_summary",
+        "daily_wellbeing": "parent_daily_summary",
+        "daily_wellbeing_summary": "parent_daily_summary",
+        "weekly_insights": "parent_weekly_insights" if is_parent else "child_insights",
+        "weekly_summary": "parent_weekly_insights",
+        "assessment_history": "parent_assessment_history" if is_parent else "assessment",
+        "history": "parent_assessment_history" if is_parent else "assessment",
+        "dashboard": "parent_dashboard" if is_parent else "child_dashboard",
+        "home": "parent_dashboard" if is_parent else "child_dashboard",
+        "report": "parent_report",
+        "latest_report": "parent_report",
+        "buddy": "parent_buddy" if is_parent else "child_dashboard",
+        "demo": "demo",
+        "capabilities": "demo",
+    }
+    if rk in aliases:
+        return aliases[rk]
+    if rk:
+        return rk
+
+    if "demo" in text_low or "capabilities" in text_low:
+        return "demo"
+    if "daily" in text_low:
+        return "parent_daily_summary" if is_parent else "child_insights"
+    if "weekly" in text_low:
+        return "parent_weekly_insights" if is_parent else "child_insights"
+    if "assessment" in text_low or "history" in text_low:
+        return "parent_assessment_history" if is_parent else "assessment"
+    if "report" in text_low:
+        return "parent_report"
+    if "dashboard" in text_low:
+        return "parent_dashboard" if is_parent else "child_dashboard"
+    if "journal" in text_low and not is_parent:
+        return "journal"
+    if "mood" in text_low and not is_parent:
+        return "mood"
+    if "relax" in text_low and not is_parent:
+        return "relaxation"
+    return ""
 
 
 def _is_approved_nav_route(route: str | None) -> bool:
@@ -356,6 +407,13 @@ class WorkerRuntimeService:
             if matched_active is not None:
                 return matched_active.child_profile_id, matched_active.child_name, None
 
+        if user_ctx.child_profile_id is not None:
+            matched_ctx_child = next(
+                (c for c in linked if c.child_profile_id == user_ctx.child_profile_id), None
+            )
+            if matched_ctx_child is not None:
+                return matched_ctx_child.child_profile_id, matched_ctx_child.child_name, None
+
         if len(linked) == 1:
             return linked[0].child_profile_id, linked[0].child_name, None
 
@@ -418,6 +476,208 @@ class WorkerRuntimeService:
         self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, base)
         return base
 
+    _VALID_ASSESSMENT_ANSWERS: dict[str, str] = {
+        "never": "Never", "1": "Never",
+        "rarely": "Rarely", "2": "Rarely",
+        "sometimes": "Sometimes", "3": "Sometimes",
+        "often": "Often", "4": "Often",
+        "always": "Always", "5": "Always",
+    }
+
+    async def _handle_guided_turn(
+        self,
+        request: MainAgentRequest,
+        conv_key: str,
+        conv_id: str,
+        corr_id: str,
+        conv_ctx: ConversationContextModel,
+    ) -> WorkerTurnResponse | None:
+        pending = conv_ctx.pending_clarification
+        if pending is None or pending.capability_id not in ("guided.journal", "guided.assessment"):
+            return None
+
+        text = (request.input_text or "").strip()
+        if re.search(r"\b(cancel|stop|quit|never\s*mind)\b", text, re.I):
+            conv_ctx.pending_clarification = None
+            return WorkerTurnResponse(
+                request_id=request.request_id,
+                task_id=pending.task_id or f"guided-{request.request_id}",
+                task_status=OrchestratorTaskStatus.CANCELLED.value,
+                handled_by_worker=True,
+                routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                routing_status=RoutingStatus.EXECUTED,
+                correlation_id=corr_id,
+                final_response="No problem, we can pause that whenever you like.",
+                updated_context=conv_ctx,
+            )
+
+        params = dict(pending.parameters or {})
+        if pending.capability_id == "guided.journal":
+            step = str(params.get("step") or "bestPart")
+            if step == "bestPart":
+                params["bestPart"] = text
+                params["step"] = "difficultPart"
+                q = "Thanks for sharing that. Was there anything that felt hard or tricky today?"
+            elif step == "difficultPart":
+                params["difficultPart"] = text
+                params["step"] = "dayDescription"
+                q = "Got it. How would you describe your day overall in a sentence or two?"
+            else:
+                params["dayDescription"] = text
+                conv_ctx.pending_clarification = None
+                plan = ExecutionPlan(
+                    task_type="journal.submit",
+                    requires_approval=True,
+                    steps=[
+                        PlanStep(step=1, action="journal.draft", description="Prepare journal draft", parameters=params),
+                        PlanStep(step=2, action="journal.submit", description="Save your daily journal entry", parameters=params, depends_on=[1]),
+                    ],
+                )
+                orch_res = await self._orchestrator.start_task(
+                    plan=plan,
+                    user_context=request.user_context,
+                    request_id=request.request_id,
+                    conversation_id=conv_id,
+                    voice_session_id=request.voice_session_id,
+                    task_id=pending.task_id or None,
+                )
+                return await self._finalize_orchestrator_turn(
+                    request, conv_key, conv_id, corr_id, conv_ctx, orch_res,
+                    request.user_context.child_profile_id, None,
+                )
+
+            pending.parameters = params
+            pending.question = q
+            return WorkerTurnResponse(
+                request_id=request.request_id,
+                task_id=pending.task_id,
+                task_status=OrchestratorTaskStatus.AWAITING_INFORMATION.value,
+                handled_by_worker=True,
+                routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                routing_status=RoutingStatus.CLARIFICATION_REQUIRED,
+                correlation_id=corr_id,
+                requires_information=True,
+                missing_information=[params["step"]],
+                clarification_question=q,
+                final_response=q,
+                updated_context=conv_ctx,
+            )
+
+        # guided.assessment
+        questions: list[dict[str, Any]] = list(params.get("questions") or [])
+        answers: list[dict[str, Any]] = list(params.get("answers") or [])
+        idx = int(params.get("idx") or 0)
+        matched_ans = next(
+            (v for k, v in self._VALID_ASSESSMENT_ANSWERS.items() if re.search(rf"\b{k}\b", text, re.I)),
+            None,
+        )
+        if matched_ans is None:
+            q_text = questions[idx].get("text", "") if idx < len(questions) else ""
+            retry_q = f"Please answer with Never, Rarely, Sometimes, Often, or Always. Question {idx + 1} of {len(questions)}: {q_text}"
+            return WorkerTurnResponse(
+                request_id=request.request_id,
+                task_id=pending.task_id,
+                task_status=OrchestratorTaskStatus.AWAITING_INFORMATION.value,
+                handled_by_worker=True,
+                routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                routing_status=RoutingStatus.CLARIFICATION_REQUIRED,
+                correlation_id=corr_id,
+                requires_information=True,
+                missing_information=["answer"],
+                clarification_question=retry_q,
+                final_response=retry_q,
+                updated_context=conv_ctx,
+            )
+
+        cur_q = questions[idx]
+        answers.append({
+            "questionId": cur_q.get("questionId", idx + 1),
+            "questionText": cur_q.get("text", ""),
+            "answer": matched_ans,
+        })
+        idx += 1
+        if idx < len(questions):
+            params["answers"] = answers
+            params["idx"] = idx
+            next_q = f"Question {idx + 1} of {len(questions)}: {questions[idx].get('text', '')} (Never, Rarely, Sometimes, Often, or Always)"
+            pending.parameters = params
+            pending.question = next_q
+            return WorkerTurnResponse(
+                request_id=request.request_id,
+                task_id=pending.task_id,
+                task_status=OrchestratorTaskStatus.AWAITING_INFORMATION.value,
+                handled_by_worker=True,
+                routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                routing_status=RoutingStatus.CLARIFICATION_REQUIRED,
+                correlation_id=corr_id,
+                requires_information=True,
+                missing_information=["answer"],
+                clarification_question=next_q,
+                final_response=next_q,
+                updated_context=conv_ctx,
+            )
+
+        conv_ctx.pending_clarification = None
+        submit_plan = ExecutionPlan(
+            task_type="assessment.submit",
+            requires_approval=True,
+            steps=[
+                PlanStep(step=1, action="assessment.submit", description="Submit your 10-question wellbeing check-in", parameters={"answers": answers})
+            ],
+        )
+        orch_res = await self._orchestrator.start_task(
+            plan=submit_plan,
+            user_context=request.user_context,
+            request_id=request.request_id,
+            conversation_id=conv_id,
+            voice_session_id=request.voice_session_id,
+            task_id=pending.task_id or None,
+        )
+        return await self._finalize_orchestrator_turn(
+            request, conv_key, conv_id, corr_id, conv_ctx, orch_res,
+            request.user_context.child_profile_id, None,
+        )
+
+    @staticmethod
+    def _is_capabilities_help_question(input_text: str) -> bool:
+        low = (input_text or "").strip().lower()
+        return bool(
+            re.search(
+                r"\b(what\s+(all\s+)?can\s+you\s+do|what\s+are\s+your\s+capabilities|how\s+can\s+you\s+help|what\s+features\s+do\s+you\s+have|show\s+your\s+capabilities)\b",
+                low,
+            )
+        )
+
+    async def _build_capabilities_help_reply(self, user_ctx: AuthenticatedUserContext) -> str:
+        discovered_names: list[str] = []
+        try:
+            specs = await self._capability_client.discover_capabilities(
+                user_context=user_ctx,
+                intent=IntentResult(intent_type=IntentType.CONVERSATION, operation="help"),
+                page_context=None,
+            )
+            discovered_names = [s.name for s in specs if s.is_enabled and s.name]
+        except Exception:
+            discovered_names = []
+
+        if user_ctx.user_role == "Parent":
+            summary = (
+                "I'm Nidhi, your MindCare Parent Buddy. I can fetch your child's weekly and daily wellbeing insights, "
+                "compare this week to last week, check mood trends, assessment history, and latest reports, "
+                "create wellbeing action plans (with your confirmation), remember or forget preferences, "
+                "and navigate you to any parent page or the Demo & Capabilities page."
+            )
+        else:
+            summary = (
+                "I'm your MindCare Buddy. I can chat with you in English, Hindi, or Hinglish, "
+                "guide you through writing a journal entry or a 10-question wellbeing check-in, "
+                "record your mood, start breathing exercises or calming games like Grounding, "
+                "remember or forget preferences you share, and open your MindCare pages or the Demo & Capabilities page."
+            )
+        if discovered_names:
+            summary += f" Available tools right now include: {', '.join(discovered_names[:8])}."
+        return summary
+
     async def handle_turn(self, request: MainAgentRequest) -> WorkerTurnResponse:
         corr_id = request.correlation_id or f"corr-{uuid.uuid4().hex[:12]}"
         conv_key, conv_id, conv_ctx = self._get_conv_context(request)
@@ -434,6 +694,29 @@ class WorkerRuntimeService:
                 routing_status=RoutingStatus.SAFETY_BLOCKED,
                 correlation_id=corr_id,
                 final_response=safety.immediate_danger_response(mode),
+                updated_context=conv_ctx,
+            )
+            self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, res)
+            return res
+
+        # 0. Resume active guided journaling / guided 10-question check-in if in progress
+        guided_res = await self._handle_guided_turn(request, conv_key, conv_id, corr_id, conv_ctx)
+        if guided_res is not None:
+            self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, guided_res)
+            return guided_res
+
+        # 0b. Answer "what can you do?" / capability discovery questions directly
+        if self._is_capabilities_help_question(request.input_text):
+            help_reply = await self._build_capabilities_help_reply(request.user_context)
+            res = WorkerTurnResponse(
+                request_id=request.request_id,
+                task_id=f"help-{request.request_id}",
+                task_status=OrchestratorTaskStatus.COMPLETED.value,
+                handled_by_worker=True,
+                routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                routing_status=RoutingStatus.EXECUTED,
+                correlation_id=corr_id,
+                final_response=help_reply,
                 updated_context=conv_ctx,
             )
             self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, res)
@@ -536,6 +819,80 @@ class WorkerRuntimeService:
 
         agent_res = await self._main_agent.process(enriched_request)
 
+        # Start guided conversational journaling or 10-question check-in for Child
+        if agent_res.intent and request.user_context.user_role == "Child":
+            if agent_res.intent.intent_type == IntentType.JOURNAL and agent_res.intent.operation == "guided_entry":
+                q = "I'd love to help you write your journal. First, what was the best part of your day?"
+                conv_ctx.pending_clarification = PendingClarificationContext(
+                    task_id=agent_res.task_id,
+                    intent_type="journal",
+                    operation="guided_entry",
+                    capability_id="guided.journal",
+                    parameters={"step": "bestPart"},
+                    missing_information=["bestPart"],
+                    question=q,
+                    created_at_utc=datetime.now(timezone.utc).isoformat(),
+                )
+                res = WorkerTurnResponse(
+                    request_id=request.request_id,
+                    task_id=agent_res.task_id,
+                    task_status=OrchestratorTaskStatus.AWAITING_INFORMATION.value,
+                    handled_by_worker=True,
+                    routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                    routing_status=RoutingStatus.CLARIFICATION_REQUIRED,
+                    correlation_id=corr_id,
+                    requires_information=True,
+                    missing_information=["bestPart"],
+                    clarification_question=q,
+                    final_response=q,
+                    updated_context=conv_ctx,
+                )
+                self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, res)
+                return res
+
+            if agent_res.intent.intent_type == IntentType.ASSESSMENT and agent_res.intent.operation == "guided_checkin":
+                start_plan = ExecutionPlan(
+                    task_type="assessment.start",
+                    steps=[PlanStep(step=1, action="assessment.start", description="Load check-in questions", parameters={})],
+                )
+                start_res = await self._orchestrator.start_task(
+                    plan=start_plan,
+                    user_context=effective_user_ctx,
+                    request_id=request.request_id,
+                    conversation_id=conv_id,
+                    voice_session_id=request.voice_session_id,
+                )
+                step0 = next(iter(start_res.step_results.values()), None)
+                qs = list((step0.result_data or {}).get("questions") or []) if step0 and step0.success else []
+                if qs:
+                    first_q = f"Let's do your check-in together. Question 1 of {len(qs)}: {qs[0].get('text', '')} (Never, Rarely, Sometimes, Often, or Always)"
+                    conv_ctx.pending_clarification = PendingClarificationContext(
+                        task_id=agent_res.task_id,
+                        intent_type="assessment",
+                        operation="guided_checkin",
+                        capability_id="guided.assessment",
+                        parameters={"questions": qs, "answers": [], "idx": 0},
+                        missing_information=["answer"],
+                        question=first_q,
+                        created_at_utc=datetime.now(timezone.utc).isoformat(),
+                    )
+                    res = WorkerTurnResponse(
+                        request_id=request.request_id,
+                        task_id=agent_res.task_id,
+                        task_status=OrchestratorTaskStatus.AWAITING_INFORMATION.value,
+                        handled_by_worker=True,
+                        routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                        routing_status=RoutingStatus.CLARIFICATION_REQUIRED,
+                        correlation_id=corr_id,
+                        requires_information=True,
+                        missing_information=["answer"],
+                        clarification_question=first_q,
+                        final_response=first_q,
+                        updated_context=conv_ctx,
+                    )
+                    self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, res)
+                    return res
+
         # Explicitly guard against LLM/validation errors pretending to be ordinary conversation on app requests
         if agent_res.task_status == TaskStatus.FAILED or agent_res.errors:
             if _is_application_specific_text(request.input_text, conv_ctx) or (
@@ -591,14 +948,18 @@ class WorkerRuntimeService:
                     conv_ctx.active_child_name = cname2
                 effective_user_ctx = request.user_context.model_copy(update={"child_profile_id": cid2})
 
-        # Resolve follow-up navigation ("take me to that page" / "open that report")
+        # Resolve follow-up navigation ("take me to that page" / "open that report") & routeKey aliases
         if agent_res.execution_plan and agent_res.execution_plan.steps:
             last_rk = (conv_ctx.last_report.route_key if conv_ctx.last_report else None) or conv_ctx.last_route_key
             for step in agent_res.execution_plan.steps:
                 if step.action == "navigation.open_page":
-                    rk = str((step.parameters or {}).get("routeKey") or "").strip().lower()
-                    if (not rk or rk in ("that", "that_page", "that_report", "report", "this")) and last_rk:
+                    raw_rk = str((step.parameters or {}).get("routeKey") or "").strip().lower()
+                    if (not raw_rk or raw_rk in ("that", "that_page", "that_report", "report", "this")) and last_rk:
                         step.parameters["routeKey"] = last_rk
+                    else:
+                        norm_rk = _normalize_nav_route_key(raw_rk, request.input_text, request.user_context.user_role)
+                        if norm_rk:
+                            step.parameters["routeKey"] = norm_rk
                     if resolved_child_id is not None:
                         step.parameters.setdefault("childProfileId", resolved_child_id)
                 elif step.action in _CHILD_SENSITIVE_CAPABILITIES:
@@ -606,6 +967,8 @@ class WorkerRuntimeService:
                         step.parameters["childProfileId"] = resolved_child_id
                         if resolved_child_name:
                             step.parameters.setdefault("childName", resolved_child_name)
+                    if step.action == "insights.get_weekly" and agent_res.intent and agent_res.intent.operation == "compare_weekly":
+                        step.parameters["comparePrevious"] = True
 
         # Handle AWAITING_INFORMATION from MainAIAgent
         if agent_res.task_status == TaskStatus.AWAITING_INFORMATION:
@@ -745,6 +1108,36 @@ class WorkerRuntimeService:
             return await self._finalize_orchestrator_turn(
                 request, conv_key, conv_id, corr_id, conv_ctx, orch_res, resolved_child_id, resolved_child_name
             )
+
+        # Fallback for explicit navigation requests that IntentClassifier treated as conversation
+        if re.search(r"\b(go\s+to|take\s+me\s+to|navigate\s+(?:me\s+)?to|open\s+(?:the\s+)?[\w\s]*page)\b", request.input_text, re.I):
+            inferred_rk = _normalize_nav_route_key("", request.input_text, request.user_context.user_role)
+            if inferred_rk:
+                nav_params: dict[str, Any] = {"routeKey": inferred_rk}
+                if resolved_child_id is not None:
+                    nav_params["childProfileId"] = resolved_child_id
+                nav_plan = ExecutionPlan(
+                    task_type="navigation.open_page",
+                    steps=[
+                        PlanStep(
+                            step=1,
+                            action="navigation.open_page",
+                            description="Open the requested MindCare page.",
+                            parameters=nav_params,
+                        )
+                    ],
+                )
+                orch_res = await self._orchestrator.start_task(
+                    plan=nav_plan,
+                    user_context=effective_user_ctx,
+                    request_id=request.request_id,
+                    conversation_id=conv_id,
+                    voice_session_id=request.voice_session_id,
+                    task_id=agent_res.task_id,
+                )
+                return await self._finalize_orchestrator_turn(
+                    request, conv_key, conv_id, corr_id, conv_ctx, orch_res, resolved_child_id, resolved_child_name
+                )
 
         # Follow-up question grounded in last retrieved structured evidence
         if _is_report_followup_question(request.input_text, agent_res.intent, conv_ctx) and conv_ctx.last_report is not None:

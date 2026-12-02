@@ -104,6 +104,7 @@ class MindCareVoiceIntelligence:
         self.needs_follow_up = False
         self.latest_acoustic_observation: AcousticObservation | None = None
         self.latest_emotion_cue: EmotionCueObservation | None = None
+        self.emotion_history: deque[EmotionCueObservation] = deque(maxlen=4)
 
     def note_suggested_activity(self, activity_name: str) -> None:
         if activity_name and activity_name not in self._suggested_activities:
@@ -167,6 +168,7 @@ class MindCareVoiceIntelligence:
                 self.get_active_emotion_cue(),
                 session_id=self._session_id,
                 corrected_recently=self._corrected_recently,
+                emotion_history=list(self.emotion_history),
             )
             if tone:
                 notes.append(tone)
@@ -285,6 +287,8 @@ class MindCareVoiceIntelligence:
             else:
                 self._corrected_recently = False
                 self.latest_emotion_cue = cue
+                if cue.possible_sarcasm or cue.possible_state not in ("neutral", "uncertain"):
+                    self.emotion_history.append(cue)
 
             for turn in batch:
                 if turn.agent_said:

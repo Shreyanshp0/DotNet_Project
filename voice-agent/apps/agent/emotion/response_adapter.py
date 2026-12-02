@@ -31,20 +31,35 @@ def adapt_response_guidance(
     *,
     session_id: str = "",
     corrected_recently: bool = False,
+    emotion_history: list[EmotionCueObservation] | None = None,
 ) -> str:
-    """Return tentative tone guidance for an active, non-expired child cue, or ''."""
-    if cue is None or corrected_recently:
+    """Return tentative tone guidance for an active, non-expired child cue or recent mood arc, or ''."""
+    if corrected_recently:
         return ""
-    if session_id and cue.session_id and cue.session_id != session_id:
-        return ""
-    if cue.is_expired() or cue.analysis_quality == "insufficient":
-        return ""
-    if cue.possible_state in ("neutral", "uncertain") or cue.uncertainty == "high":
-        return ""
+    if cue is not None:
+        if session_id and cue.session_id and cue.session_id != session_id:
+            return ""
+        if not cue.is_expired() and cue.analysis_quality != "insufficient":
+            if cue.possible_sarcasm:
+                return (
+                    "Tone note: The child may be using sarcasm or humor to mask a tough moment. "
+                    "Don't take positive words literally or sound overly cheerful—respond warmly and gently check in on how their day really went."
+                )
+            if cue.possible_state not in ("neutral", "uncertain") and cue.uncertainty != "high":
+                note = _TONE_GUIDANCE.get(cue.possible_state, "")
+                if note:
+                    if cue.requires_clarification:
+                        return f"{note} Phrase any check-in tentatively and respect if they correct you."
+                    return note
 
-    note = _TONE_GUIDANCE.get(cue.possible_state, "")
-    if not note:
-        return ""
-    if cue.requires_clarification:
-        return f"{note} Phrase any check-in tentatively and respect if they correct you."
-    return note
+    # Multi-turn mood arc continuity: if a recent cue in this session showed distress/sarcasm, keep tone calm
+    if emotion_history:
+        for past in reversed(emotion_history[-4:]):
+            if session_id and past.session_id and past.session_id != session_id:
+                continue
+            if past.possible_sarcasm or past.possible_state in ("sadness", "frustration", "nervousness"):
+                return (
+                    "Tone note: Earlier in this conversation the child had a tough moment; "
+                    "keep your tone warm, calm, and unhurried rather than overly peppy."
+                )
+    return ""

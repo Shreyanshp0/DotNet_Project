@@ -304,6 +304,7 @@ async def mindcare_entrypoint(ctx: JobContext) -> None:
             "navigation", {"route": route, "conversationId": conversation_id, "requiresConfirmation": True}
         ),
         on_navigation_event=lambda payload: publish("navigation", payload),
+        on_approval_request=lambda req: publish("approval_request", req),
     )
     last_agent_message = ""
 

@@ -39,21 +39,30 @@ _QUESTION_ABOUT_EMOTION = re.compile(
 _PAST_MARKERS = re.compile(r"\b(?:yesterday|last\s+week|last\s+month|earlier|used\s+to|was\s+scary|was\s+sad)\b|कल\s+.*था", re.I)
 _PRESENT_ANCHORS = re.compile(r"\b(?:still|now|right\s+now|today)\b|अभी|आज", re.I)
 
+_SARCASTIC_POSITIVE_PATTERNS = (
+    re.compile(r"\b(?:oh,?\s*(?:yeah|sure|great|wonderful|excellent|fantastic|perfect))\b", re.I),
+    re.compile(r"\b(?:just|totally|super|really)\s+(?:great|excellent|wonderful|amazing|fantastic|perfect|awesome|fine)\b", re.I),
+    re.compile(r"\b(?:it\s+was|day\s+was|everything\s+is)\s+(?:just\s+)?(?:excellent|wonderful|fantastic|amazing|great|perfect)\b", re.I),
+    re.compile(r"\bbest\s+day\s+ever\b", re.I),
+    re.compile(r"(?:बहुत\s+बढ़िया|एकदम\s+मस्त|क्या\s+बात\s+है)", re.I),
+    re.compile(r"\b(?:haan\s+haan\s+sab\s+(?:badhiya|theek)|sab\s+theek\s+hi\s+hai|ekdum\s+mast|bahut\s+maze\s+aa\s+rahe)\b", re.I),
+)
+
 _CUE_PATTERNS: dict[PossibleState, tuple[re.Pattern[str], ...]] = {
     "sadness": (
         re.compile(r"\b(?:feel(?:ing)?\s+(?:really\s+)?(?:low|sad|down|lonely)|want\s+to\s+cry|miss\s+my)\b", re.I),
-        re.compile(r"(?:उदास|दुखी|रोने\s+का\s+मन|अकेला\s+लग)", re.I),
-        re.compile(r"\b(?:udaas|dukhi|rona\s+aa\s+raha|akela\s+lag)\b", re.I),
+        re.compile(r"(?:उदास|दुखी|रोने\s+का\s+मन|अकेला\s+लग|मन\s+नहीं\s+लग|दिल\s+भारी)", re.I),
+        re.compile(r"\b(?:udaas|dukhi|rona\s+aa\s+raha|akela\s+lag|mann?\s+nahi\s+lag|kuch\s+acha\s+nahi\s+lag|mood\s+kharab)\b", re.I),
     ),
     "frustration": (
         re.compile(r"\b(?:can'?t\s+do\s+this|cannot\s+do\s+it|tried\s+so\s+many\s+times|so\s+annoying|giving\s+up|frustrated)\b", re.I),
-        re.compile(r"(?:परेशान|हो\s+नहीं\s+रहा|थक\s+गया|थक\s+गई)", re.I),
-        re.compile(r"\b(?:pareshan|nahi\s+ho\s+raha|thak\s+gaya)\b", re.I),
+        re.compile(r"(?:परेशान|हो\s+नहीं\s+रहा|थक\s+गया|थक\s+गई|दिमाग\s+खराब|तंग\s+आ\s+गया)", re.I),
+        re.compile(r"\b(?:pareshan|nahi\s+ho\s+raha|thak\s+gaya|dimag\s+kharab|tang\s+aa\s+gaya|pak\s+gaya)\b", re.I),
     ),
     "nervousness": (
         re.compile(r"\b(?:scared\s+about|nervous|worried\s+about|afraid\s+of|anxious\s+about)\b", re.I),
-        re.compile(r"(?:डर\s+लग\s+रहा|चिंता\s+हो\s+रही|घबराहट)", re.I),
-        re.compile(r"\b(?:darr\s+lag\s+raha|tension\s+ho\s+rahi|ghabrahat)\b", re.I),
+        re.compile(r"(?:डर\s+लग\s+रहा|चिंता\s+हो\s+रही|घबराहट|बेचैन)", re.I),
+        re.compile(r"\b(?:darr?\s+lag\s+raha|tension\s+ho\s+rahi|ghabrahat|bechain)\b", re.I),
     ),
     "excitement": (
         re.compile(r"\b(?:i\s+won|we\s+won|so\s+excited|can'?t\s+wait|best\s+day|yay)\b", re.I),
@@ -70,6 +79,7 @@ class VerbalAssessment:
     evidence: list[str] = field(default_factory=list)
     corrected: bool = False
     negated_or_past: bool = False
+    sarcastic_candidate: bool = False
 
 
 @dataclass
@@ -78,6 +88,7 @@ class AcousticAssessment:
     is_silent: bool = False
     evidence: list[str] = field(default_factory=list)
     quality: str = "insufficient"
+    flat_or_low_affect: bool = False
 
 
 def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
@@ -127,6 +138,8 @@ def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
             negated_or_past=True,
         )
 
+    is_sarcastic_candidate = any(pat.search(cleaned) for pat in _SARCASTIC_POSITIVE_PATTERNS)
+
     for state, patterns in _CUE_PATTERNS.items():
         for pat in patterns:
             if pat.search(cleaned):
@@ -134,6 +147,7 @@ def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
                     state=state,
                     confidence=0.62,
                     evidence=[f"Verbal phrasing suggests possible {state} ({language})."],
+                    sarcastic_candidate=is_sarcastic_candidate,
                 )
 
     # Ordinary non-empty utterance with no emotional cue
@@ -142,9 +156,10 @@ def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
             state="neutral",
             confidence=0.52,
             evidence=["Ordinary conversational statement with no explicit emotional cue."],
+            sarcastic_candidate=is_sarcastic_candidate,
         )
 
-    return VerbalAssessment(state="uncertain", confidence=0.25)
+    return VerbalAssessment(state="uncertain", confidence=0.25, sarcastic_candidate=is_sarcastic_candidate)
 
 
 def evaluate_acoustic(
@@ -167,6 +182,7 @@ def evaluate_acoustic(
     if obs.pitch_mean_hz is None:
         notes.append("Pitch could not be reliably estimated from this audio segment.")
 
+    flat_or_low_affect = False
     if baseline is not None and baseline.analysis_quality in ("good", "partial"):
         if (
             obs.rms_energy_mean is not None
@@ -177,6 +193,17 @@ def evaluate_acoustic(
             if abs(delta) >= cfg.energy_delta_ratio:
                 direction = "higher" if delta > 0 else "lower"
                 notes.append(f"Voice energy was {direction} than the session's earlier baseline.")
+                if delta <= -cfg.energy_delta_ratio:
+                    flat_or_low_affect = True
+
+        if (
+            obs.pitch_std_hz is not None
+            and baseline.pitch_std_hz is not None
+            and baseline.pitch_std_hz > 1.0
+        ):
+            if obs.pitch_std_hz <= 0.65 * baseline.pitch_std_hz:
+                flat_or_low_affect = True
+                notes.append("Pitch variation was flatter than the session's earlier baseline.")
 
         if (
             obs.speaking_rate_wpm is not None
@@ -196,6 +223,7 @@ def evaluate_acoustic(
         is_silent=False,
         evidence=notes[: cfg.max_evidence_items],
         quality=obs.analysis_quality,
+        flat_or_low_affect=flat_or_low_affect,
     )
 
 
@@ -269,7 +297,17 @@ def fuse_evidence(
                 confidence = min(confidence, 0.38)
                 state = "uncertain"
 
-    # 3. Check acoustic consistency without universal thresholds.
+    # 3. Check acoustic consistency and sarcasm/self-mockery cues.
+    possible_sarcasm = bool(gemini is not None and gemini.possible_sarcasm) or (
+        verbal.sarcastic_candidate and acoustic.flat_or_low_affect
+    )
+    if possible_sarcasm:
+        conflicts.append("Verbal phrasing and delivery/context suggest possible sarcasm or self-mockery.")
+        if state in ("excitement", "neutral"):
+            state = "uncertain"
+            confidence = min(confidence, 0.38)
+            requires_clarification = True
+
     if acoustic.available and acoustic.is_silent and state in ("excitement", "frustration", "sadness", "nervousness"):
         conflicts.append("Verbal cue present but audio segment had no detected speech.")
         confidence = min(confidence, 0.38)
@@ -304,6 +342,7 @@ def fuse_evidence(
 
     return EmotionCueObservation(
         possible_state=state,
+        possible_sarcasm=possible_sarcasm,
         confidence=round(confidence, 3),
         evidence_strength=strength,
         evidence=EvidenceBundle(

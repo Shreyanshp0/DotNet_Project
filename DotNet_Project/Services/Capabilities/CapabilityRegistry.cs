@@ -221,6 +221,22 @@ public sealed class CapabilityRegistry : ICapabilityRegistry
         },
         new CapabilityDefinition
         {
+            Id = "assessment.submit",
+            Name = "Submit Wellbeing Assessment",
+            Description = "Submit 10 wellbeing check-in answers after explicit child confirmation.",
+            Category = CapabilityCategory.Assessment,
+            RiskLevel = CapabilityRiskLevel.High,
+            AllowedRoles = ["Child"],
+            AllowedBuddyModes = [VoiceModes.ChildBuddy],
+            RequiresConfirmation = true,
+            RequiresChildOwnership = true,
+            IsEnabled = true,
+            Tags = ["assessment", "submit", "write"],
+            OutputSchema = new CapabilityOutputSchema { Fields = ["assessmentId", "assessmentDate", "status"] },
+            Parameters = []
+        },
+        new CapabilityDefinition
+        {
             Id = "activity.recommend",
             Name = "Recommend Wellbeing Activity",
             Description = "Suggest an optional age-appropriate wellbeing activity for the user or owned child.",
@@ -270,7 +286,7 @@ public sealed class CapabilityRegistry : ICapabilityRegistry
                     Name = "routeKey",
                     Type = CapabilityParameterType.Enum,
                     Required = true,
-                    AllowedValues = ["child_dashboard", "journal", "mood", "child_mood_checkin", "assessment", "child_insights", "child_daily_insights", "relaxation", "child_buddy", "child_voice_buddy", "parent_dashboard", "parent_weekly_insights", "parent_daily_summary", "parent_report", "parent_assessment_history", "parent_buddy", "parent_voice_buddy", "parent_child_details"]
+                    AllowedValues = ["child_dashboard", "journal", "mood", "child_mood_checkin", "assessment", "child_insights", "child_daily_insights", "relaxation", "child_buddy", "child_voice_buddy", "parent_dashboard", "parent_weekly_insights", "parent_daily_summary", "parent_report", "parent_assessment_history", "parent_buddy", "parent_voice_buddy", "parent_child_details", "demo"]
                 },
                 new CapabilityParameterDefinition { Name = "childProfileId", Type = CapabilityParameterType.Integer, Required = false, MinValue = 1 },
                 new CapabilityParameterDefinition { Name = "childName", Type = CapabilityParameterType.String, Required = false, MaxLength = 100 }
@@ -432,7 +448,8 @@ public sealed class CapabilityRegistry : ICapabilityRegistry
             [
                 new CapabilityParameterDefinition { Name = "childProfileId", Type = CapabilityParameterType.Integer, Required = false, MinValue = 1 },
                 new CapabilityParameterDefinition { Name = "childName", Type = CapabilityParameterType.String, Required = false, MaxLength = 100 },
-                new CapabilityParameterDefinition { Name = "weekStart", Type = CapabilityParameterType.String, Required = false, MaxLength = 10 }
+                new CapabilityParameterDefinition { Name = "weekStart", Type = CapabilityParameterType.String, Required = false, MaxLength = 10 },
+                new CapabilityParameterDefinition { Name = "comparePrevious", Type = CapabilityParameterType.Boolean, Required = false }
             ]
         },
         new CapabilityDefinition
@@ -518,6 +535,61 @@ public sealed class CapabilityRegistry : ICapabilityRegistry
             AllowedBuddyModes = [VoiceModes.ChildBuddy, VoiceModes.ParentBuddy],
             Tags = ["profile"],
             OutputSchema = new CapabilityOutputSchema { Fields = ["userId", "role", "displayName"] }
+        },
+        new CapabilityDefinition
+        {
+            Id = "action_plan.create",
+            Name = "Create Wellbeing Action Plan",
+            Description = "Create a supportive wellbeing action plan for an owned child (requires confirmation).",
+            Category = CapabilityCategory.ParentManagement,
+            RiskLevel = CapabilityRiskLevel.Medium,
+            AllowedRoles = ["Parent"],
+            AllowedBuddyModes = [VoiceModes.ParentBuddy],
+            RequiresChildOwnership = true,
+            RequiresConfirmation = true,
+            IsEnabled = true,
+            Tags = ["parent", "action_plan", "write"],
+            OutputSchema = new CapabilityOutputSchema { Fields = ["planId", "title", "childProfileId"] },
+            Parameters =
+            [
+                new CapabilityParameterDefinition { Name = "title", Type = CapabilityParameterType.String, Required = true, MaxLength = 200 },
+                new CapabilityParameterDefinition { Name = "description", Type = CapabilityParameterType.String, Required = false, MaxLength = 1000 },
+                new CapabilityParameterDefinition { Name = "goal", Type = CapabilityParameterType.String, Required = false, MaxLength = 500 },
+                new CapabilityParameterDefinition { Name = "childProfileId", Type = CapabilityParameterType.Integer, Required = false, MinValue = 1 },
+                new CapabilityParameterDefinition { Name = "childName", Type = CapabilityParameterType.String, Required = false, MaxLength = 100 }
+            ]
+        },
+        new CapabilityDefinition
+        {
+            Id = "memory.list",
+            Name = "List Saved Memories",
+            Description = "List non-sensitive preferences and memories Buddy has saved for the user.",
+            Category = CapabilityCategory.Profile,
+            RiskLevel = CapabilityRiskLevel.ReadOnly,
+            AllowedRoles = ["Child", "Parent"],
+            AllowedBuddyModes = [VoiceModes.ChildBuddy, VoiceModes.ParentBuddy],
+            IsEnabled = true,
+            Tags = ["memory", "list"],
+            OutputSchema = new CapabilityOutputSchema { Fields = ["count", "items"] }
+        },
+        new CapabilityDefinition
+        {
+            Id = "memory.delete",
+            Name = "Delete Saved Memory",
+            Description = "Forget a specific saved memory item (requires confirmation).",
+            Category = CapabilityCategory.Profile,
+            RiskLevel = CapabilityRiskLevel.Medium,
+            AllowedRoles = ["Child", "Parent"],
+            AllowedBuddyModes = [VoiceModes.ChildBuddy, VoiceModes.ParentBuddy],
+            RequiresConfirmation = true,
+            IsEnabled = true,
+            Tags = ["memory", "delete", "write"],
+            OutputSchema = new CapabilityOutputSchema { Fields = ["deleted", "memoryId"] },
+            Parameters =
+            [
+                new CapabilityParameterDefinition { Name = "memoryId", Type = CapabilityParameterType.Integer, Required = false, MinValue = 1 },
+                new CapabilityParameterDefinition { Name = "query", Type = CapabilityParameterType.String, Required = false, MaxLength = 200 }
+            ]
         }
     ];
 }

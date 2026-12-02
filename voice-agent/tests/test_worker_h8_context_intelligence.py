@@ -454,3 +454,51 @@ async def test_h8_j_voice_assistant_cross_channel_continuity() -> None:
     d2 = await assistant.evaluate_capability("Navigate me to that page.")
     assert d2.requires_capability is True
     assert nav_events == ["/Parent/WeeklyInsights?childId=1"]
+
+
+@pytest.mark.asyncio
+async def test_h8_daily_insights_natural_phrasing_navigation() -> None:
+    """'Go to the daily insights page' works even if classifier treats it as conversation."""
+    specs = [
+        CapabilitySpec(
+            capability_id="navigation.open_page",
+            name="Nav",
+            allowed_roles=["Child", "Parent"],
+            required_parameters=["routeKey"],
+        )
+    ]
+
+    class _ConvoOnlyClassifier(IntentClassifier):
+        async def classify(self, input_text: str, user_role: str, current_route: str | None = None, page_context: dict[str, Any] | None = None) -> IntentResult:
+            return IntentResult(intent_type=IntentType.CONVERSATION, is_action_oriented=False)
+
+    class _NavExecutor(CapabilityExecutor):
+        async def execute(self, capability_id: str, parameters: dict[str, Any], execution_context: dict[str, Any]) -> CapabilityExecutionResult:
+            rk = parameters.get("routeKey")
+            cid = parameters.get("childProfileId")
+            route = f"/Parent/DailyWellbeingSummary?childId={cid}" if rk == "parent_daily_summary" else "/Parent/Index"
+            return CapabilityExecutionResult(
+                execution_id="exec-nav",
+                capability_id=capability_id,
+                success=True,
+                summary=f"Opening {rk}.",
+                result_data={"route": route, "page": rk, "childProfileId": cid},
+            )
+
+    runtime = WorkerRuntimeService(
+        capability_client=_H8CapabilityClient(specs),
+        executor=_NavExecutor(),
+        state_store=InMemoryWorkflowStateStore(),
+        main_agent=MainAIAgent(classifier=_ConvoOnlyClassifier(), capability_client=_H8CapabilityClient(specs)),
+    )
+    res = await runtime.handle_turn(
+        MainAgentRequest(
+            request_id="req-daily-nav",
+            input_text="Go to the daily insights page",
+            input_source="chat",
+            conversation_id="pconv-nav",
+            user_context=_parent_ctx(active_child_id=1),
+        )
+    )
+    assert res.handled_by_worker is True
+    assert res.navigation_route == "/Parent/DailyWellbeingSummary?childId=1"

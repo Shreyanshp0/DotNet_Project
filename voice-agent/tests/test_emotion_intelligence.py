@@ -345,3 +345,64 @@ async def test_safety_and_parent_buddy_isolation():
     assert "emotion" not in child_intel.snapshot()
     await child_intel.close(timeout=1.0)
     assert child_intel.latest_emotion_cue is None
+
+
+from apps.agent.emotion.response_adapter import adapt_response_guidance
+
+
+async def test_sarcastic_positive_utterance_with_flat_acoustics_and_guidance():
+    engine = EmotionIntelligenceEngine()
+    # Turn 1 sets normal session baseline
+    await engine.evaluate(
+        EmotionAnalysisInput(
+            session_id="sarc-1",
+            transcript=TranscriptInput(text="Hi Buddy, I am ready to talk."),
+            acoustic_observations=AcousticObservation(
+                duration_ms=1500,
+                speech_duration_ms=1200,
+                rms_energy_mean=0.10,
+                pitch_std_hz=25.0,
+                analysis_quality="good",
+            ),
+        )
+    )
+    # Turn 2: Child sarcastically says "Oh, it was excellent." with flat pitch & low energy
+    cue = await engine.evaluate(
+        EmotionAnalysisInput(
+            session_id="sarc-1",
+            transcript=TranscriptInput(text="Oh, it was excellent."),
+            acoustic_observations=AcousticObservation(
+                duration_ms=1500,
+                speech_duration_ms=1200,
+                rms_energy_mean=0.04,
+                pitch_std_hz=8.0,
+                analysis_quality="good",
+            ),
+        )
+    )
+    assert cue.possible_sarcasm is True
+    assert cue.possible_state == "uncertain"
+    guidance = adapt_response_guidance(cue, session_id="sarc-1")
+    assert "sarcasm" in guidance.lower()
+    assert "gently check in" in guidance.lower()
+
+
+async def test_sarcastic_tone_flagged_by_gemini_interpretation():
+    async def _mock_gemini(_payload: str) -> GeminiEmotionInterpretation:
+        return GeminiEmotionInterpretation(
+            possible_state="frustration",
+            possible_sarcasm=True,
+            confidence=0.65,
+            verbal_evidence=["Child said 'it was excellent' in a self-mocking context."],
+        )
+
+    engine = EmotionIntelligenceEngine(analyze=_mock_gemini)
+    cue = await engine.evaluate(
+        EmotionAnalysisInput(
+            session_id="sarc-2",
+            transcript=TranscriptInput(text="It was excellent."),
+        )
+    )
+    assert cue.possible_sarcasm is True
+    guidance = adapt_response_guidance(cue, session_id="sarc-2")
+    assert "sarcasm" in guidance.lower()

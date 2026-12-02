@@ -1,13 +1,21 @@
-using DotNet_Project.Models;
-using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics;
+using DotNet_Project.Models;
+using DotNet_Project.Services.Capabilities;
+using Microsoft.AspNetCore.Mvc;
 
 namespace DotNet_Project.Controllers
 {
-    public class HomeController : Controller
+    public class HomeController(ICapabilityRegistry? capabilityRegistry = null) : Controller
     {
         public IActionResult Index()
         {
+            return View();
+        }
+
+        public IActionResult Demo()
+        {
+            ViewBag.ChildCapabilities = capabilityRegistry?.Query("Child") ?? [];
+            ViewBag.ParentCapabilities = capabilityRegistry?.Query("Parent") ?? [];
             return View();
         }
 

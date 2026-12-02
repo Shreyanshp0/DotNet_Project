@@ -40,14 +40,14 @@ public class WorkerBuddyController(
     {
         "/Child/Index", "/Child/Journal", "/Child/Mood", "/Child/MoodCheckIn",
         "/Child/Insights", "/Child/DailyInsights", "/Child/Relaxation",
-        "/Assessment/Index", "/Child/Buddy", "/Child/VoiceBuddy"
+        "/Assessment/Index", "/Child/Buddy", "/Child/VoiceBuddy", "/Home/Demo"
     };
 
     private static readonly HashSet<string> ParentAllowedNavRoutes = new(StringComparer.OrdinalIgnoreCase)
     {
         "/Parent/Index", "/Parent/WeeklyInsights", "/Parent/DailyWellbeingSummary",
         "/Parent/Report", "/Parent/History", "/Parent/Buddy", "/Parent/VoiceBuddy",
-        "/Parent/ChildDetails", "/Parent/DailyActivity"
+        "/Parent/ChildDetails", "/Parent/DailyActivity", "/Home/Demo"
     };
 
     private static string? ValidateApprovedNavigationRoute(

@@ -152,6 +152,7 @@ builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapab
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.MoodGetTodayHandler>();
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.MoodGetTrendsHandler>();
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.AssessmentStartHandler>();
+builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.AssessmentSubmitHandler>();
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.AssessmentGetHistoryHandler>();
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.InsightsGetChildSummaryHandler>();
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.InsightsGetWeeklyHandler>();
@@ -160,6 +161,9 @@ builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapab
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.ParentGetLinkedChildrenHandler>();
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.ParentGetChildSummaryHandler>();
 builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.ProfileGetCurrentHandler>();
+builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.ActionPlanCreateHandler>();
+builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.MemoryListHandler>();
+builder.Services.AddScoped<DotNet_Project.Services.Capabilities.Execution.ICapabilityHandler, DotNet_Project.Services.Capabilities.Handlers.MemoryDeleteHandler>();
 builder.Services.AddScoped<IParentActivityService, ParentActivityService>();
 
 var app = builder.Build();

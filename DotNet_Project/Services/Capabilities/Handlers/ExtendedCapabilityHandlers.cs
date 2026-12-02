@@ -1,5 +1,6 @@
 using DotNet_Project.Data;
 using DotNet_Project.DTOs;
+using DotNet_Project.Models;
 using DotNet_Project.Services.Capabilities.Execution;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,7 +30,8 @@ public sealed class NavigationOpenPageHandler : ICapabilityHandler
             ["parent_assessment_history"] = ("/Parent/History", ["Parent"], true),
             ["parent_child_details"] = ("/Parent/ChildDetails", ["Parent"], true),
             ["parent_buddy"] = ("/Parent/Buddy", ["Parent"], false),
-            ["parent_voice_buddy"] = ("/Parent/VoiceBuddy", ["Parent"], false)
+            ["parent_voice_buddy"] = ("/Parent/VoiceBuddy", ["Parent"], false),
+            ["demo"] = ("/Home/Demo", ["Child", "Parent"], false)
         };
 
     public Task<CapabilityExecutionResult> ExecuteAsync(
@@ -247,8 +249,14 @@ public sealed class AssessmentStartHandler : ICapabilityHandler
     public Task<CapabilityExecutionResult> ExecuteAsync(
         CapabilityExecutionRequest request,
         CapabilityExecutionContext context,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(new CapabilityExecutionResult
+        CancellationToken cancellationToken = default)
+    {
+        var questions = AssessmentQuestions.Definitions
+            .OrderBy(kv => kv.Key)
+            .Select(kv => new { questionId = kv.Key, text = kv.Value.Text, category = kv.Value.Category })
+            .ToList();
+
+        return Task.FromResult(new CapabilityExecutionResult
         {
             CapabilityId = CapabilityId,
             CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
@@ -257,9 +265,88 @@ public sealed class AssessmentStartHandler : ICapabilityHandler
             Data = new Dictionary<string, object?>
             {
                 ["route"] = "/Assessment/Index",
-                ["questionCount"] = AssessmentQuestions.Definitions.Count
+                ["questionCount"] = questions.Count,
+                ["questions"] = questions,
+                ["validAnswers"] = AssessmentQuestions.ValidAnswers.ToList()
             }
         });
+    }
+}
+
+public sealed class AssessmentSubmitHandler(
+    IAssessmentService assessmentService,
+    ApplicationDbContext db) : ICapabilityHandler
+{
+    public string CapabilityId => "assessment.submit";
+
+    public async Task<CapabilityExecutionResult> ExecuteAsync(
+        CapabilityExecutionRequest request,
+        CapabilityExecutionContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var childProfileId = context.ChildProfileId
+            ?? await CapabilityHandlerHelpers.ResolveChildProfileIdAsync(db, context, cancellationToken);
+        if (!childProfileId.HasValue)
+        {
+            return CapabilityHandlerHelpers.ChildNotFound(CapabilityId, request.CorrelationId ?? context.CorrelationId);
+        }
+
+        if (request.Parameters.ValueKind != System.Text.Json.JsonValueKind.Object ||
+            !request.Parameters.TryGetProperty("answers", out var answersEl))
+        {
+            return new CapabilityExecutionResult
+            {
+                CapabilityId = CapabilityId,
+                CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+                Status = CapabilityExecutionStatus.ValidationFailed,
+                SpokenSummary = "Please provide all 10 check-in answers before submitting.",
+                Error = new CapabilityExecutionError { Code = "ASSESSMENT_VALIDATION_FAILED", Message = "Missing answers." }
+            };
+        }
+
+        List<AssessmentAnswerItem> parsedAnswers;
+        try
+        {
+            parsedAnswers = System.Text.Json.JsonSerializer.Deserialize<List<AssessmentAnswerItem>>(
+                answersEl.GetRawText(),
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+        }
+        catch
+        {
+            parsedAnswers = [];
+        }
+
+        var (response, errors) = await assessmentService.SubmitAsync(
+            childProfileId.Value,
+            new AssessmentSubmitRequest { Answers = parsedAnswers });
+
+        if (response is null)
+        {
+            var msg = errors?.Values.SelectMany(v => v).FirstOrDefault() ?? "Unable to submit assessment.";
+            return new CapabilityExecutionResult
+            {
+                CapabilityId = CapabilityId,
+                CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+                Status = CapabilityExecutionStatus.ValidationFailed,
+                SpokenSummary = msg,
+                Error = new CapabilityExecutionError { Code = "ASSESSMENT_VALIDATION_FAILED", Message = msg }
+            };
+        }
+
+        return new CapabilityExecutionResult
+        {
+            CapabilityId = CapabilityId,
+            CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+            Status = CapabilityExecutionStatus.Completed,
+            SpokenSummary = "Thank you for completing your wellbeing check-in! Your reflection has been saved.",
+            Data = new Dictionary<string, object?>
+            {
+                ["assessmentId"] = response.AssessmentId,
+                ["assessmentDate"] = response.AssessmentDate,
+                ["status"] = response.Status
+            }
+        };
+    }
 }
 
 public sealed class AssessmentGetHistoryHandler(
@@ -469,9 +556,18 @@ public sealed class InsightsGetWeeklyHandler(
             }
             : null;
 
+        var comparePrevious = request.Parameters.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                              request.Parameters.TryGetProperty("comparePrevious", out var cpEl) &&
+                              cpEl.ValueKind == System.Text.Json.JsonValueKind.True;
         var spoken = !insight.HasData
             ? $"No mood check-ins or journal entries were recorded for {insight.ChildName} between {insight.WeekStartDate:yyyy-MM-dd} and {insight.WeekEndDate:yyyy-MM-dd} yet."
             : $"I've retrieved {insight.ChildName}'s weekly insights ({insight.WeekStartDate:yyyy-MM-dd} to {insight.WeekEndDate:yyyy-MM-dd}): {insight.Summary}";
+        if (comparePrevious && prevWeekAgg is not null)
+        {
+            var delta = insight.TotalMoodCheckIns - prevWeekAgg.TotalMoodCheckIns;
+            var deltaTxt = delta > 0 ? $"+{delta}" : delta.ToString();
+            spoken += $" Compared to the previous week ({prevWeekAgg.TotalMoodCheckIns} mood check-ins, most common: {prevMostCommonMood ?? "none"}), this week had {insight.TotalMoodCheckIns} ({deltaTxt}).";
+        }
 
         var metrics = new Dictionary<string, object?>
         {
@@ -989,6 +1085,193 @@ public sealed class ProfileGetCurrentHandler(ApplicationDbContext db) : ICapabil
                 ["fullName"] = user.FullName,
                 ["role"] = context.Role,
                 ["childProfileId"] = childProfileId
+            }
+        };
+    }
+}
+
+public sealed class ActionPlanCreateHandler(
+    IActionPlanService actionPlanService,
+    ApplicationDbContext db) : ICapabilityHandler
+{
+    public string CapabilityId => "action_plan.create";
+
+    public async Task<CapabilityExecutionResult> ExecuteAsync(
+        CapabilityExecutionRequest request,
+        CapabilityExecutionContext context,
+        CancellationToken cancellationToken = default)
+    {
+        if (!context.ChildProfileId.HasValue)
+        {
+            return CapabilityHandlerHelpers.ChildNotFound(CapabilityId, request.CorrelationId ?? context.CorrelationId);
+        }
+
+        var authCheck = await StandardizedReportHelpers.VerifyAuthorizedChildAsync(
+            db, context, context.ChildProfileId.Value, CapabilityId,
+            request.CorrelationId ?? context.CorrelationId ?? string.Empty, "action_plan", cancellationToken);
+        if (authCheck.Failure is not null)
+        {
+            return authCheck.Failure;
+        }
+
+        var title = CapabilityHandlerHelpers.GetString(request.Parameters, "title")?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return new CapabilityExecutionResult
+            {
+                CapabilityId = CapabilityId,
+                CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+                Status = CapabilityExecutionStatus.ValidationFailed,
+                SpokenSummary = "Please share a title for the wellbeing action plan.",
+                Error = new CapabilityExecutionError { Code = "VALIDATION_FAILED", Message = "Title is required." }
+            };
+        }
+
+        var description = CapabilityHandlerHelpers.GetString(request.Parameters, "description")?.Trim() ?? title;
+        var goal = CapabilityHandlerHelpers.GetString(request.Parameters, "goal")?.Trim() ?? string.Empty;
+
+        var plan = await actionPlanService.CreatePlanAsync(context.UserId, new CreateActionPlanRequest
+        {
+            ChildProfileId = context.ChildProfileId.Value,
+            Title = title,
+            Description = description,
+            Goal = goal,
+            Items = [new CreateActionItemRequest { Title = title, Description = description }]
+        }, cancellationToken);
+
+        return new CapabilityExecutionResult
+        {
+            CapabilityId = CapabilityId,
+            CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+            Status = CapabilityExecutionStatus.Completed,
+            SpokenSummary = $"Created action plan \"{plan.Title}\" for {plan.ChildName}.",
+            Data = new Dictionary<string, object?>
+            {
+                ["planId"] = plan.Id,
+                ["title"] = plan.Title,
+                ["childProfileId"] = plan.ChildProfileId,
+                ["childName"] = plan.ChildName
+            }
+        };
+    }
+}
+
+public sealed class MemoryListHandler(
+    IAIMemoryService memoryService,
+    ApplicationDbContext db) : ICapabilityHandler
+{
+    public string CapabilityId => "memory.list";
+
+    public async Task<CapabilityExecutionResult> ExecuteAsync(
+        CapabilityExecutionRequest request,
+        CapabilityExecutionContext context,
+        CancellationToken cancellationToken = default)
+    {
+        List<AIMemoryItem> items;
+        if (string.Equals(context.Role, "Parent", StringComparison.OrdinalIgnoreCase))
+        {
+            items = await memoryService.GetParentMemoriesAsync(context.UserId, cancellationToken);
+        }
+        else
+        {
+            var cpId = context.ChildProfileId ?? await CapabilityHandlerHelpers.ResolveChildProfileIdAsync(db, context, cancellationToken);
+            if (!cpId.HasValue)
+            {
+                return CapabilityHandlerHelpers.ChildNotFound(CapabilityId, request.CorrelationId ?? context.CorrelationId);
+            }
+            items = await memoryService.GetChildMemoriesAsync(cpId.Value, cancellationToken);
+        }
+
+        var projected = items.Select(m => new
+        {
+            id = m.Id,
+            category = m.Category,
+            key = m.Key,
+            value = m.Value,
+            confidence = m.Confidence
+        }).ToList();
+
+        var spoken = projected.Count == 0
+            ? "I don't have any saved preferences or memories for you right now."
+            : $"Here is what I remember: {string.Join("; ", projected.Take(5).Select(m => m.value))}.";
+
+        return new CapabilityExecutionResult
+        {
+            CapabilityId = CapabilityId,
+            CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+            Status = CapabilityExecutionStatus.Completed,
+            SpokenSummary = spoken,
+            Data = new Dictionary<string, object?>
+            {
+                ["count"] = projected.Count,
+                ["items"] = projected
+            }
+        };
+    }
+}
+
+public sealed class MemoryDeleteHandler(
+    IAIMemoryService memoryService,
+    ApplicationDbContext db) : ICapabilityHandler
+{
+    public string CapabilityId => "memory.delete";
+
+    public async Task<CapabilityExecutionResult> ExecuteAsync(
+        CapabilityExecutionRequest request,
+        CapabilityExecutionContext context,
+        CancellationToken cancellationToken = default)
+    {
+        var memoryId = CapabilityHandlerHelpers.GetInt(request.Parameters, "memoryId");
+        var query = CapabilityHandlerHelpers.GetString(request.Parameters, "query")?.Trim();
+        var isParent = string.Equals(context.Role, "Parent", StringComparison.OrdinalIgnoreCase);
+
+        int? childProfileId = null;
+        if (!isParent)
+        {
+            childProfileId = context.ChildProfileId ?? await CapabilityHandlerHelpers.ResolveChildProfileIdAsync(db, context, cancellationToken);
+            if (!childProfileId.HasValue)
+            {
+                return CapabilityHandlerHelpers.ChildNotFound(CapabilityId, request.CorrelationId ?? context.CorrelationId);
+            }
+        }
+
+        if (!memoryId.HasValue)
+        {
+            var items = isParent
+                ? await memoryService.GetParentMemoriesAsync(context.UserId, cancellationToken)
+                : await memoryService.GetChildMemoriesAsync(childProfileId!.Value, cancellationToken);
+            var match = string.IsNullOrWhiteSpace(query)
+                ? items.FirstOrDefault()
+                : items.FirstOrDefault(m => m.Value.Contains(query, StringComparison.OrdinalIgnoreCase) || m.Key.Contains(query, StringComparison.OrdinalIgnoreCase));
+            memoryId = match?.Id;
+        }
+
+        if (!memoryId.HasValue)
+        {
+            return new CapabilityExecutionResult
+            {
+                CapabilityId = CapabilityId,
+                CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+                Status = CapabilityExecutionStatus.ValidationFailed,
+                SpokenSummary = "I couldn't find a matching saved memory to forget.",
+                Error = new CapabilityExecutionError { Code = "MEMORY_NOT_FOUND", Message = "No matching memory item found." }
+            };
+        }
+
+        var deleted = isParent
+            ? await memoryService.DeleteParentMemoryAsync(context.UserId, memoryId.Value, cancellationToken)
+            : await memoryService.DeleteChildMemoryAsync(childProfileId!.Value, memoryId.Value, cancellationToken);
+
+        return new CapabilityExecutionResult
+        {
+            CapabilityId = CapabilityId,
+            CorrelationId = request.CorrelationId ?? context.CorrelationId ?? string.Empty,
+            Status = deleted ? CapabilityExecutionStatus.Completed : CapabilityExecutionStatus.ValidationFailed,
+            SpokenSummary = deleted ? "Done — I've forgotten that memory." : "I couldn't remove that saved memory.",
+            Data = new Dictionary<string, object?>
+            {
+                ["deleted"] = deleted,
+                ["memoryId"] = memoryId.Value
             }
         };
     }

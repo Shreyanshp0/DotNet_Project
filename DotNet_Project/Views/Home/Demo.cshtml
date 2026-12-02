@@ -1,0 +1,219 @@
+@using DotNet_Project.DTOs
+@{
+    ViewData["Title"] = "MindCare Capabilities & Interactive Demo Guide";
+    var childCaps = ViewBag.ChildCapabilities as IReadOnlyList<CapabilityDefinition> ?? Array.Empty<CapabilityDefinition>();
+    var parentCaps = ViewBag.ParentCapabilities as IReadOnlyList<CapabilityDefinition> ?? Array.Empty<CapabilityDefinition>();
+}
+
+<section class="py-5">
+    <div class="container">
+        <div class="p-4 p-md-5 rounded-4 bg-light border mb-5">
+            <span class="badge bg-primary-subtle text-primary mb-2 px-3 py-2 rounded-pill">
+                <i class="bi bi-stars me-1"></i> MindCare Platform &amp; AI Buddy Guide
+            </span>
+            <h1 class="display-6 fw-bold mb-3">What MindCare &amp; AI Buddy Can Do</h1>
+            <p class="lead text-muted mb-4">
+                MindCare combines child-friendly emotional wellbeing tools with parent-safe insights—accessible
+                through the web app, <strong>Text Chat</strong>, and <strong>LiveKit Voice</strong> in English, Hindi, and Hinglish.
+            </p>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-primary" href="#child-capabilities"><i class="bi bi-emoji-smile me-1"></i> Child Buddy</a>
+                <a class="btn btn-outline-primary" href="#parent-capabilities"><i class="bi bi-people me-1"></i> Parent Buddy (Nidhi)</a>
+                <a class="btn btn-outline-secondary" href="#voice-emotion"><i class="bi bi-mic me-1"></i> Voice &amp; Emotion Intelligence</a>
+                <a class="btn btn-outline-dark" href="#safety-privacy"><i class="bi bi-shield-check me-1"></i> Privacy &amp; Safety</a>
+            </div>
+        </div>
+
+        <!-- How It Works -->
+        <div class="row g-4 mb-5">
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <div class="fs-3 text-primary mb-2"><i class="bi bi-chat-dots"></i></div>
+                        <h5 class="fw-semibold">Unified Text &amp; Voice</h5>
+                        <p class="text-muted small mb-0">
+                            Start in floating text chat, switch to voice, or navigate across pages—your active conversation,
+                            selected child, and retrieved reports stay in sync.
+                        </p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <div class="fs-3 text-success mb-2"><i class="bi bi-check2-circle"></i></div>
+                        <h5 class="fw-semibold">Grounded in Real Data</h5>
+                        <p class="text-muted small mb-0">
+                            Buddy never invents moods, reports, or dates. Every insight, trend, and history answer comes
+                            directly from MindCare's verified backend services.
+                        </p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm rounded-4">
+                    <div class="card-body p-4">
+                        <div class="fs-3 text-warning mb-2"><i class="bi bi-hand-index-thumb"></i></div>
+                        <h5 class="fw-semibold">Confirmation-Safe Actions</h5>
+                        <p class="text-muted small mb-0">
+                            Read-only queries and navigation run immediately; saving journals, submitting check-ins,
+                            creating action plans, or forgetting memories always ask for explicit confirmation.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Child Buddy Section -->
+        <div id="child-capabilities" class="mb-5">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="h3 fw-bold mb-1"><i class="bi bi-emoji-smile text-primary me-2"></i>Child Buddy Capabilities</h2>
+                    <p class="text-muted mb-0">Supportive, age-adapted companion for reflection, relaxation, and daily check-ins.</p>
+                </div>
+                <span class="badge bg-secondary-subtle text-secondary">@childCaps.Count Registered Capabilities</span>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="card h-100 border rounded-4">
+                        <div class="card-body p-4">
+                            <h5 class="fw-semibold mb-2">Guided Flows &amp; Everyday Prompts</h5>
+                            <ul class="list-unstyled mb-0 small d-grid gap-2">
+                                <li><i class="bi bi-journal-text text-primary me-2"></i><strong>Guided Journaling:</strong> <em>"Help me write my journal"</em> — asks 3 gentle questions, drafts, and confirms before saving.</li>
+                                <li><i class="bi bi-clipboard2-check text-primary me-2"></i><strong>Guided 10-Question Check-In:</strong> <em>"Ask me the check-in questions"</em> — walks through all 10 questions conversationally.</li>
+                                <li><i class="bi bi-wind text-primary me-2"></i><strong>Relaxation &amp; Games:</strong> <em>"Start a breathing exercise"</em> or <em>"Let's play Grounding"</em>.</li>
+                                <li><i class="bi bi-compass text-primary me-2"></i><strong>Page Navigation:</strong> <em>"Take me to my mood page"</em> or <em>"Open my journal"</em>.</li>
+                                <li><i class="bi bi-bookmark-heart text-primary me-2"></i><strong>Memory Control:</strong> <em>"What do you remember about me?"</em> or <em>"Forget cricket"</em>.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card h-100 border rounded-4">
+                        <div class="card-body p-4">
+                            <h5 class="fw-semibold mb-2">Registered Child Capabilities</h5>
+                            <div class="table-responsive" style="max-height: 260px;">
+                                <table class="table table-sm align-middle mb-0 small">
+                                    <thead>
+                                        <tr><th>Capability</th><th>Description</th><th>Confirm</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var cap in childCaps)
+                                        {
+                                            <tr>
+                                                <td><code>@cap.Id</code></td>
+                                                <td>@cap.Description</td>
+                                                <td>@(cap.RequiresConfirmation ? "Yes" : "No")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Parent Buddy Section -->
+        <div id="parent-capabilities" class="mb-5">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <div>
+                    <h2 class="h3 fw-bold mb-1"><i class="bi bi-people text-primary me-2"></i>Parent Buddy (Nidhi) Capabilities</h2>
+                    <p class="text-muted mb-0">Application-aware parenting assistant for insights, comparisons, action plans, and navigation.</p>
+                </div>
+                <span class="badge bg-secondary-subtle text-secondary">@parentCaps.Count Registered Capabilities</span>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="card h-100 border rounded-4">
+                        <div class="card-body p-4">
+                            <h5 class="fw-semibold mb-2">What Parents Can Ask</h5>
+                            <ul class="list-unstyled mb-0 small d-grid gap-2">
+                                <li><i class="bi bi-graph-up text-primary me-2"></i><strong>Weekly &amp; Daily Insights:</strong> <em>"Fetch weekly insights of Shreyansh"</em> or <em>"How does this week compare to last week?"</em></li>
+                                <li><i class="bi bi-emoji-neutral text-primary me-2"></i><strong>Follow-Up Context:</strong> <em>"What was his most common mood?"</em> or <em>"What about the other child?"</em></li>
+                                <li><i class="bi bi-list-check text-primary me-2"></i><strong>Action Plans:</strong> <em>"Create a 10-minute evening walk plan for Shreyansh"</em> (asks confirmation).</li>
+                                <li><i class="bi bi-file-earmark-text text-primary me-2"></i><strong>Assessments &amp; Reports:</strong> <em>"Show his assessment history"</em> or <em>"Get latest report"</em>.</li>
+                                <li><i class="bi bi-signpost-2 text-primary me-2"></i><strong>Direct Navigation:</strong> <em>"Go to the daily insights page"</em> or <em>"Open that report"</em>.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card h-100 border rounded-4">
+                        <div class="card-body p-4">
+                            <h5 class="fw-semibold mb-2">Registered Parent Capabilities</h5>
+                            <div class="table-responsive" style="max-height: 260px;">
+                                <table class="table table-sm align-middle mb-0 small">
+                                    <thead>
+                                        <tr><th>Capability</th><th>Description</th><th>Confirm</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var cap in parentCaps)
+                                        {
+                                            <tr>
+                                                <td><code>@cap.Id</code></td>
+                                                <td>@cap.Description</td>
+                                                <td>@(cap.RequiresConfirmation ? "Yes" : "No")</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Voice & Emotion Intelligence -->
+        <div id="voice-emotion" class="mb-5">
+            <h2 class="h3 fw-bold mb-3"><i class="bi bi-mic text-primary me-2"></i>Voice &amp; Emotion Intelligence</h2>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="card h-100 border rounded-4">
+                        <div class="card-body p-4">
+                            <h5 class="fw-semibold">Sarcasm &amp; Acoustic Awareness</h5>
+                            <p class="text-muted small mb-0">
+                                In Child Buddy voice sessions, acoustic energy, pitch variation, and pauses are compared
+                                against the child's own session baseline. If a child sarcastically says <em>"It was excellent"</em>
+                                with flat/low energy, Buddy avoids taking it literally and gently checks in.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card h-100 border rounded-4">
+                        <div class="card-body p-4">
+                            <h5 class="fw-semibold">Proactive Calm Offers &amp; Age Pacing</h5>
+                            <p class="text-muted small mb-0">
+                                When nervousness or frustration is detected, Child Buddy can gently offer a breathing or
+                                5-senses grounding exercise, keep a calm tone across turns, and adapt vocabulary for younger children vs. teens.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Safety & Privacy -->
+        <div id="safety-privacy">
+            <div class="p-4 rounded-4 border bg-light">
+                <h2 class="h4 fw-bold mb-2"><i class="bi bi-shield-check text-success me-2"></i>Privacy &amp; Safety Guarantees</h2>
+                <div class="row g-3 small text-muted">
+                    <div class="col-md-4">
+                        <strong>Child Privacy Protected:</strong> Parents never see raw child journals, private Child Buddy chats, or transient voice emotion cues.
+                    </div>
+                    <div class="col-md-4">
+                        <strong>Server-Side Ownership:</strong> ASP.NET Core verifies parent-child ownership on every capability request—never trusting client or LLM IDs.
+                    </div>
+                    <div class="col-md-4">
+                        <strong>Immediate Crisis Override:</strong> Self-harm or immediate danger signals bypass normal workflows and surface helpline guidance (112 / 1098).
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>

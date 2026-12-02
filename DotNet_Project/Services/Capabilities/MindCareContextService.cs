@@ -323,6 +323,11 @@ public sealed class MindCareContextService(ApplicationDbContext db) : IMindCareC
                 ? (convContext?.ActiveChildProfileId ?? (requestedChildId.HasValue && authorizedIds.Contains(requestedChildId.Value) ? requestedChildId : null))
                 : activeChildId;
 
+        var pendingSupportCount = string.Equals(role, "Parent", StringComparison.OrdinalIgnoreCase) && authorizedIds.Count > 0
+            ? await db.SupportRequests.AsNoTracking()
+                .CountAsync(s => authorizedIds.Contains(s.ChildProfileId) && s.Status == SupportRequestStatus.Pending, cancellationToken)
+            : 0;
+
         return new MindCareResolvedContextDto
         {
             UserId = userId,
@@ -335,6 +340,7 @@ public sealed class MindCareContextService(ApplicationDbContext db) : IMindCareC
             AvailableCategories = string.Equals(role, "Parent", StringComparison.OrdinalIgnoreCase)
                 ? [.. ParentSafeCategories]
                 : [.. ChildSelfCategories],
+            PendingSupportRequestsCount = pendingSupportCount,
             ConversationContext = convContext
         };
     }

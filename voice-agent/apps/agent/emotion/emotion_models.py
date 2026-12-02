@@ -61,6 +61,7 @@ class EmotionCueObservation(BaseModel):
     analysis_type: Literal["emotion_cue_observation"] = "emotion_cue_observation"
 
     possible_state: PossibleState = "uncertain"
+    possible_sarcasm: bool = False
     confidence: float = 0.0
     evidence_strength: EvidenceStrength = "none"
     evidence: EvidenceBundle = Field(default_factory=EvidenceBundle)
@@ -93,6 +94,7 @@ class GeminiEmotionInterpretation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     possible_state: PossibleState = "uncertain"
+    possible_sarcasm: bool = False
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     verbal_evidence: list[str] = Field(default_factory=list, max_length=3)
     contextual_evidence: list[str] = Field(default_factory=list, max_length=3)

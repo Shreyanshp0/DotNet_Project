@@ -49,7 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const PARENT_APPROVED_ROUTES = new Set([
         '/Parent/Index', '/Parent/WeeklyInsights', '/Parent/DailyWellbeingSummary',
         '/Parent/Report', '/Parent/History', '/Parent/Buddy', '/Parent/VoiceBuddy',
-        '/Parent/ChildDetails', '/Parent/DailyActivity'
+        '/Parent/ChildDetails', '/Parent/DailyActivity', '/Home/Demo'
     ]);
 
     const isApprovedNavRoute = (route) => {
@@ -456,6 +456,30 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             room.on(RoomEvent.DataReceived, (payloadBytes, _participant, _kind, topic) => {
+                if (topic === 'approval_request') {
+                    try {
+                        const msg = JSON.parse(new TextDecoder().decode(payloadBytes));
+                        if (msg?.task_id && msg?.capability_id) {
+                            const pending = {
+                                taskId: msg.task_id,
+                                mode: 'approval',
+                                approvalRequest: {
+                                    taskId: msg.task_id,
+                                    stepId: msg.step_id || 'step-1',
+                                    capabilityId: msg.capability_id,
+                                    description: msg.description || msg.capability_id,
+                                    confirmationToken: msg.confirmation_token || null
+                                },
+                                conversationId: currentConvId
+                            };
+                            setPendingTask(pending);
+                            renderApprovalCard(pending);
+                        }
+                    } catch {
+                        // ignore malformed approval payload
+                    }
+                    return;
+                }
                 if (topic !== 'navigation') return;
                 try {
                     const msg = JSON.parse(new TextDecoder().decode(payloadBytes));
