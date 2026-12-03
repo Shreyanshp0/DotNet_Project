@@ -221,6 +221,14 @@ class MindCareAssistant(Agent):
 
     async def on_enter(self) -> None:
         await self.load_backend_context()
+        has_history = bool(
+            (self._session_context and self._session_context.recent_conversation)
+            or (self._conversation_context and self._conversation_context.recent_history)
+            or (self._conversation_context and self._conversation_context.last_navigated_route)
+        )
+        if has_history:
+            logger.info("resuming existing conversation silently without repeating greeting")
+            return
         greet = mindcare_prompts.greeting(self._mode, self._settings)
         if self._mode == "parent_buddy" and self._pending_support_requests_count > 0:
             greet += f" By the way, you have {self._pending_support_requests_count} pending support request(s) from your child waiting for review."
@@ -400,13 +408,15 @@ class MindCareAssistant(Agent):
             offered = self._pending_offer
             self._pending_offer = None
             if re.search(r"\b(yes|yeah|sure|ok|okay|please|haan|हाँ)\b", user_text, re.IGNORECASE):
+                dur_match = re.search(r"\b(\d{1,2})\s*(?:min|minute|minutes)\b", user_text, re.IGNORECASE)
+                dur = max(1, min(15, int(dur_match.group(1)))) if dur_match else 3
                 req = CapabilityRequest(
                     session_id=self._session_id or "local-session",
                     mode=self._mode,
                     user_id=self._user_id or "local-user",
                     child_profile_id=self._child_profile_id,
                     capability=offered,
-                    parameters={"style": "Gentle", "durationMinutes": 3} if offered == "breathing.start" else {"gameType": "Grounding"},
+                    parameters={"style": "Gentle", "durationMinutes": dur} if offered == "breathing.start" else {"gameType": "Grounding"},
                     language=lang,
                     rationale=f"Child accepted offered {offered} activity.",
                 )

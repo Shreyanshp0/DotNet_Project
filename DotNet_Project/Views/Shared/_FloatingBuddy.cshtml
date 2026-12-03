@@ -74,6 +74,16 @@
             </button>
         </div>
 
+        <div class="px-3 pb-1 small text-primary d-none" id="floatingBuddyStatusBanner" role="status"></div>
+        <div class="mx-3 mb-2 p-2 border rounded bg-light d-none" id="floatingBuddyApprovalCard" role="region" aria-label="Action approval">
+            <div class="small fw-semibold mb-1" id="floatingBuddyApprovalTitle">Confirm action</div>
+            <div class="small text-muted mb-2" id="floatingBuddyApprovalDesc"></div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-primary btn-sm" id="floatingBuddyConfirmBtn">Confirm</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="floatingBuddyCancelBtn">Cancel</button>
+            </div>
+        </div>
+
         <div id="floatingBuddyChatView" class="floating-buddy-view">
             <div class="floating-buddy-messages" id="floatingBuddyMessages" aria-live="polite">
                 <div class="floating-msg floating-msg-bot">
@@ -81,15 +91,6 @@
                 </div>
             </div>
             <div class="px-3 pb-1 small text-muted d-none" id="floatingBuddyTyping">Thinking...</div>
-            <div class="px-3 pb-1 small text-primary d-none" id="floatingBuddyStatusBanner" role="status"></div>
-            <div class="mx-3 mb-2 p-2 border rounded bg-light d-none" id="floatingBuddyApprovalCard" role="region" aria-label="Action approval">
-                <div class="small fw-semibold mb-1" id="floatingBuddyApprovalTitle">Confirm action</div>
-                <div class="small text-muted mb-2" id="floatingBuddyApprovalDesc"></div>
-                <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-primary btn-sm" id="floatingBuddyConfirmBtn">Confirm</button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="floatingBuddyCancelBtn">Cancel</button>
-                </div>
-            </div>
             <form class="floating-buddy-composer" id="floatingBuddyForm" data-endpoint="/api/worker/buddy/turn" data-fallback-endpoint="@(isParent ? "/Parent/Buddy/SendMessage" : "/Chat/SendMessage")">
                 <label class="visually-hidden" for="floatingBuddyInput">Message Buddy</label>
                 <textarea id="floatingBuddyInput" rows="1" maxlength="500" placeholder="@(isParent ? "Ask a parenting question..." : "Type a message...")" autocomplete="off"></textarea>

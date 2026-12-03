@@ -88,12 +88,26 @@ public class VoiceSessionService(
             resolvedChildProfileId = request.ChildProfileId.Value;
         }
 
-        var hasActiveSession = await db.VoiceSessions
-            .AsNoTracking()
-            .AnyAsync(s => s.UserId == userId && s.Status == VoiceSessionStatuses.Active, cancellationToken);
-        if (hasActiveSession)
+        var activeSessions = await db.VoiceSessions
+            .Where(s => s.UserId == userId && s.Status == VoiceSessionStatuses.Active)
+            .ToListAsync(cancellationToken);
+        if (activeSessions.Count > 0)
         {
-            throw new VoiceSessionConflictException("An active voice session is already in progress. Please end it before starting a new one.");
+            var reqConvId = request.ConversationId?.Trim();
+            var canSupersede = !string.IsNullOrWhiteSpace(reqConvId) &&
+                               activeSessions.All(s => string.Equals(s.ConversationId, reqConvId, StringComparison.Ordinal));
+            if (!canSupersede)
+            {
+                throw new VoiceSessionConflictException("An active voice session is already in progress. Please end it before starting a new one.");
+            }
+            var endedAt = DateTime.UtcNow;
+            foreach (var old in activeSessions)
+            {
+                old.Status = VoiceSessionStatuses.Completed;
+                old.EndedAt = endedAt;
+                old.DurationSeconds = (int)Math.Max(0, (endedAt - old.StartedAt).TotalSeconds);
+            }
+            await db.SaveChangesAsync(cancellationToken);
         }
 
         var sessionId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();

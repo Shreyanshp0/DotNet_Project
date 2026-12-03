@@ -155,46 +155,48 @@ def _normalize_nav_route_key(raw_key: str, input_text: str, user_role: str) -> s
     is_parent = user_role == "Parent"
 
     aliases: dict[str, str] = {
-        "daily_insights": "parent_daily_summary" if is_parent else "child_insights",
+        "daily_insights": "parent_daily_summary" if is_parent else "child_daily_insights",
+        "child_daily_insights": "child_daily_insights",
         "parent_daily_insights": "parent_daily_summary",
-        "daily_summary": "parent_daily_summary",
-        "daily_wellbeing": "parent_daily_summary",
-        "daily_wellbeing_summary": "parent_daily_summary",
+        "daily_summary": "parent_daily_summary" if is_parent else "child_daily_insights",
+        "daily_wellbeing": "parent_daily_summary" if is_parent else "child_daily_insights",
+        "daily_wellbeing_summary": "parent_daily_summary" if is_parent else "child_daily_insights",
         "weekly_insights": "parent_weekly_insights" if is_parent else "child_insights",
-        "weekly_summary": "parent_weekly_insights",
+        "weekly_summary": "parent_weekly_insights" if is_parent else "child_insights",
         "assessment_history": "parent_assessment_history" if is_parent else "assessment",
         "history": "parent_assessment_history" if is_parent else "assessment",
         "dashboard": "parent_dashboard" if is_parent else "child_dashboard",
         "home": "parent_dashboard" if is_parent else "child_dashboard",
-        "report": "parent_report",
-        "latest_report": "parent_report",
-        "buddy": "parent_buddy" if is_parent else "child_dashboard",
+        "report": "parent_report" if is_parent else "child_insights",
+        "latest_report": "parent_report" if is_parent else "child_insights",
+        "buddy": "parent_buddy" if is_parent else "child_buddy",
         "demo": "demo",
         "capabilities": "demo",
+        "capabilities_page": "demo",
     }
     if rk in aliases:
         return aliases[rk]
     if rk:
         return rk
 
-    if "demo" in text_low or "capabilities" in text_low:
+    if "demo" in text_low or "capabilit" in text_low:
         return "demo"
-    if "daily" in text_low:
-        return "parent_daily_summary" if is_parent else "child_insights"
-    if "weekly" in text_low:
-        return "parent_weekly_insights" if is_parent else "child_insights"
-    if "assessment" in text_low or "history" in text_low:
+    if "assessment" in text_low or "check-in" in text_low or "checkin" in text_low or "history" in text_low:
         return "parent_assessment_history" if is_parent else "assessment"
-    if "report" in text_low:
-        return "parent_report"
-    if "dashboard" in text_low:
-        return "parent_dashboard" if is_parent else "child_dashboard"
     if "journal" in text_low and not is_parent:
         return "journal"
     if "mood" in text_low and not is_parent:
         return "mood"
     if "relax" in text_low and not is_parent:
         return "relaxation"
+    if "daily" in text_low:
+        return "parent_daily_summary" if is_parent else "child_daily_insights"
+    if "weekly" in text_low:
+        return "parent_weekly_insights" if is_parent else "child_insights"
+    if "report" in text_low:
+        return "parent_report"
+    if "dashboard" in text_low:
+        return "parent_dashboard" if is_parent else "child_dashboard"
     return ""
 
 
@@ -511,6 +513,15 @@ class WorkerRuntimeService:
                 updated_context=conv_ctx,
             )
 
+        # Escape stale guided flow if the user clearly switched topics (e.g. asking about assessment or navigation)
+        if pending.capability_id == "guided.journal" and re.search(
+            r"\b(assessment|check-?in|what\s+should\s+i\s+put|often\s+or\s+always|navigate|go\s+to|take\s+me\s+to|open\s+the|insights|breathing|what\s+can\s+you\s+do)\b",
+            text,
+            re.I,
+        ):
+            conv_ctx.pending_clarification = None
+            return None
+
         params = dict(pending.parameters or {})
         if pending.capability_id == "guided.journal":
             step = str(params.get("step") or "bestPart")
@@ -525,12 +536,19 @@ class WorkerRuntimeService:
             else:
                 params["dayDescription"] = text
                 conv_ctx.pending_clarification = None
+                submit_params = {
+                    "bestPart": str(params.get("bestPart") or ""),
+                    "difficultPart": str(params.get("difficultPart") or ""),
+                    "dayDescription": str(params.get("dayDescription") or ""),
+                }
+                draft_params = {"topic": submit_params["bestPart"][:100]}
+                conv_ctx.pending_journal_draft = dict(submit_params)
                 plan = ExecutionPlan(
                     task_type="journal.submit",
                     requires_approval=True,
                     steps=[
-                        PlanStep(step=1, action="journal.draft", description="Prepare journal draft", parameters=params),
-                        PlanStep(step=2, action="journal.submit", description="Save your daily journal entry", parameters=params, depends_on=[1]),
+                        PlanStep(step=1, action="journal.draft", description="Prepare journal draft", parameters=draft_params),
+                        PlanStep(step=2, action="journal.submit", description="Save your daily journal entry", parameters=submit_params, depends_on=[1]),
                     ],
                 )
                 orch_res = await self._orchestrator.start_task(
@@ -708,6 +726,7 @@ class WorkerRuntimeService:
         # 0b. Answer "what can you do?" / capability discovery questions directly
         if self._is_capabilities_help_question(request.input_text):
             help_reply = await self._build_capabilities_help_reply(request.user_context)
+            conv_ctx.last_route_key = "demo"
             res = WorkerTurnResponse(
                 request_id=request.request_id,
                 task_id=f"help-{request.request_id}",
@@ -717,6 +736,40 @@ class WorkerRuntimeService:
                 routing_status=RoutingStatus.EXECUTED,
                 correlation_id=corr_id,
                 final_response=help_reply,
+                updated_context=conv_ctx,
+            )
+            self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, res)
+            return res
+
+        # 0c. Start guided journaling deterministically when child asks to write/help with journal
+        if (
+            request.user_context.user_role == "Child"
+            and re.search(r"\b(help\s+me\s+(?:write|diet)\s+(?:my\s+)?journal|write\s+(?:my\s+)?journal)\b", request.input_text, re.I)
+            and not re.search(r"\b(open|go\s+to|navigate|take\s+me)\b", request.input_text, re.I)
+        ):
+            q = "I'd love to help you write your journal. First, what was the best part of your day?"
+            conv_ctx.pending_clarification = PendingClarificationContext(
+                task_id=f"guided-j-{request.request_id}",
+                intent_type="journal",
+                operation="guided_entry",
+                capability_id="guided.journal",
+                parameters={"step": "bestPart"},
+                missing_information=["bestPart"],
+                question=q,
+                created_at_utc=datetime.now(timezone.utc).isoformat(),
+            )
+            res = WorkerTurnResponse(
+                request_id=request.request_id,
+                task_id=conv_ctx.pending_clarification.task_id,
+                task_status=OrchestratorTaskStatus.AWAITING_INFORMATION.value,
+                handled_by_worker=True,
+                routing_category=RoutingCategory.APPLICATION_SPECIFIC,
+                routing_status=RoutingStatus.CLARIFICATION_REQUIRED,
+                correlation_id=corr_id,
+                requires_information=True,
+                missing_information=["bestPart"],
+                clarification_question=q,
+                final_response=q,
                 updated_context=conv_ctx,
             )
             self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, res)
@@ -895,6 +948,31 @@ class WorkerRuntimeService:
 
         # Explicitly guard against LLM/validation errors pretending to be ordinary conversation on app requests
         if agent_res.task_status == TaskStatus.FAILED or agent_res.errors:
+            # If user asked for explicit navigation (e.g. "open that" or "take me to my daily insights page"), try deterministic nav before failing
+            if re.search(r"\b(go\s+to|take\s+me\s+to|navigate\s+(?:me\s+)?to|open\s+(?:that|the\s+[\w\s]*page))\b", request.input_text, re.I):
+                inferred_rk = _normalize_nav_route_key("", request.input_text, request.user_context.user_role)
+                if not inferred_rk and conv_ctx.last_route_key:
+                    inferred_rk = conv_ctx.last_route_key
+                if inferred_rk:
+                    nav_params: dict[str, Any] = {"routeKey": inferred_rk}
+                    if resolved_child_id is not None:
+                        nav_params["childProfileId"] = resolved_child_id
+                    nav_plan = ExecutionPlan(
+                        task_type="navigation.open_page",
+                        steps=[PlanStep(step=1, action="navigation.open_page", description="Open the requested MindCare page.", parameters=nav_params)],
+                    )
+                    orch_res = await self._orchestrator.start_task(
+                        plan=nav_plan,
+                        user_context=effective_user_ctx,
+                        request_id=request.request_id,
+                        conversation_id=conv_id,
+                        voice_session_id=request.voice_session_id,
+                        task_id=agent_res.task_id,
+                    )
+                    return await self._finalize_orchestrator_turn(
+                        request, conv_key, conv_id, corr_id, conv_ctx, orch_res, resolved_child_id, resolved_child_name
+                    )
+
             if _is_application_specific_text(request.input_text, conv_ctx) or (
                 agent_res.intent is not None
                 and agent_res.intent.intent_type not in (IntentType.CONVERSATION, IntentType.UNKNOWN)
@@ -954,14 +1032,23 @@ class WorkerRuntimeService:
             for step in agent_res.execution_plan.steps:
                 if step.action == "navigation.open_page":
                     raw_rk = str((step.parameters or {}).get("routeKey") or "").strip().lower()
-                    if (not raw_rk or raw_rk in ("that", "that_page", "that_report", "report", "this")) and last_rk:
-                        step.parameters["routeKey"] = last_rk
+                    if raw_rk in ("", "that", "that_page", "that_report", "report", "this", "it"):
+                        if last_rk:
+                            step.parameters["routeKey"] = last_rk
+                        else:
+                            norm_rk = _normalize_nav_route_key("", request.input_text, request.user_context.user_role)
+                            if norm_rk:
+                                step.parameters["routeKey"] = norm_rk
                     else:
                         norm_rk = _normalize_nav_route_key(raw_rk, request.input_text, request.user_context.user_role)
                         if norm_rk:
                             step.parameters["routeKey"] = norm_rk
                     if resolved_child_id is not None:
                         step.parameters.setdefault("childProfileId", resolved_child_id)
+                elif step.action == "journal.submit" and conv_ctx.pending_journal_draft:
+                    for k in ("bestPart", "difficultPart", "dayDescription"):
+                        if not step.parameters.get(k) and conv_ctx.pending_journal_draft.get(k):
+                            step.parameters[k] = conv_ctx.pending_journal_draft[k]
                 elif step.action in _CHILD_SENSITIVE_CAPABILITIES:
                     if resolved_child_id is not None:
                         step.parameters["childProfileId"] = resolved_child_id
@@ -1021,6 +1108,36 @@ class WorkerRuntimeService:
                         request, conv_key, conv_id, corr_id, conv_ctx, orch_res, resolved_child_id, resolved_child_name
                     )
 
+            if (
+                conv_ctx.pending_journal_draft
+                and agent_res.intent
+                and agent_res.intent.intent_type == IntentType.JOURNAL
+                and any(m in ("bestPart", "difficultPart", "dayDescription") for m in (agent_res.missing_information or []))
+            ):
+                submit_plan = ExecutionPlan(
+                    task_type="journal.submit",
+                    requires_approval=True,
+                    steps=[
+                        PlanStep(
+                            step=1,
+                            action="journal.submit",
+                            description="Save your daily journal entry",
+                            parameters=dict(conv_ctx.pending_journal_draft),
+                        )
+                    ],
+                )
+                orch_res = await self._orchestrator.start_task(
+                    plan=submit_plan,
+                    user_context=effective_user_ctx,
+                    request_id=request.request_id,
+                    conversation_id=conv_id,
+                    voice_session_id=request.voice_session_id,
+                    task_id=agent_res.task_id,
+                )
+                return await self._finalize_orchestrator_turn(
+                    request, conv_key, conv_id, corr_id, conv_ctx, orch_res, resolved_child_id, resolved_child_name
+                )
+
             primary_cap = (
                 agent_res.execution_plan.steps[0].action
                 if agent_res.execution_plan and agent_res.execution_plan.steps
@@ -1057,6 +1174,34 @@ class WorkerRuntimeService:
             )
             self._log_turn_diagnostics(corr_id, conv_id, request, conv_ctx, res)
             return res
+
+        # If user said "take me to / go to / open ..." and classifier didn't produce a navigation plan, route to navigation.open_page
+        if (
+            (not agent_res.execution_plan or all(s.action != "navigation.open_page" for s in agent_res.execution_plan.steps))
+            and re.search(r"\b(go\s+to|take\s+me\s+to|navigate\s+(?:me\s+)?to|open\s+(?:that|the\s+[\w\s]*page))\b", request.input_text, re.I)
+        ):
+            inferred_rk = _normalize_nav_route_key("", request.input_text, request.user_context.user_role)
+            if not inferred_rk and conv_ctx.last_route_key:
+                inferred_rk = conv_ctx.last_route_key
+            if inferred_rk:
+                nav_params2: dict[str, Any] = {"routeKey": inferred_rk}
+                if resolved_child_id is not None:
+                    nav_params2["childProfileId"] = resolved_child_id
+                nav_plan2 = ExecutionPlan(
+                    task_type="navigation.open_page",
+                    steps=[PlanStep(step=1, action="navigation.open_page", description="Open the requested MindCare page.", parameters=nav_params2)],
+                )
+                orch_res = await self._orchestrator.start_task(
+                    plan=nav_plan2,
+                    user_context=effective_user_ctx,
+                    request_id=request.request_id,
+                    conversation_id=conv_id,
+                    voice_session_id=request.voice_session_id,
+                    task_id=agent_res.task_id,
+                )
+                return await self._finalize_orchestrator_turn(
+                    request, conv_key, conv_id, corr_id, conv_ctx, orch_res, resolved_child_id, resolved_child_name
+                )
 
         # Execute planned capability steps
         if agent_res.execution_plan and agent_res.execution_plan.steps:

@@ -172,9 +172,31 @@ class MindCareVoiceIntelligence:
             )
             if tone:
                 notes.append(tone)
+            cue = self.get_active_emotion_cue()
+            if cue is not None:
+                sarc = " (possible sarcasm/self-mockery)" if cue.possible_sarcasm else ""
+                notes.append(
+                    f"Observed voice/tone cue: {cue.possible_state}{sarc}, confidence={cue.confidence:.2f}, uncertainty={cue.uncertainty}."
+                )
+            elif self.latest_acoustic_observation is not None and self.latest_acoustic_observation.analysis_quality != "insufficient":
+                notes.append(
+                    f"Acoustic snapshot: duration={int(self.latest_acoustic_observation.duration_ms)}ms, "
+                    f"energy={self.latest_acoustic_observation.rms_energy_mean}, pitch_std={self.latest_acoustic_observation.pitch_std_hz}."
+                )
             if self._suggested_activities:
                 notes.append(
                     f"Avoid repeating recently suggested activities: {', '.join(self._suggested_activities)}."
+                )
+            cue = self.get_active_emotion_cue()
+            if cue is not None:
+                sarc_note = " (possible sarcasm/self-mockery)" if cue.possible_sarcasm else ""
+                notes.append(
+                    f"Observed voice/tone cue: {cue.possible_state}{sarc_note}, confidence={cue.confidence:.2f}, uncertainty={cue.uncertainty}."
+                )
+            elif self.latest_acoustic_observation is not None:
+                notes.append(
+                    f"Observed acoustic measurement: quality={self.latest_acoustic_observation.analysis_quality}, "
+                    f"energy={self.latest_acoustic_observation.rms_energy_mean}, pitch_std={self.latest_acoustic_observation.pitch_std_hz}."
                 )
         return "\n".join(notes)
 

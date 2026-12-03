@@ -502,3 +502,43 @@ async def test_h8_daily_insights_natural_phrasing_navigation() -> None:
     )
     assert res.handled_by_worker is True
     assert res.navigation_route == "/Parent/DailyWellbeingSummary?childId=1"
+
+
+@pytest.mark.asyncio
+async def test_h8_resumed_voice_session_does_not_repeat_greeting() -> None:
+    """When resuming an existing conversation after navigation/refresh, on_enter stays quiet."""
+    spoken: list[str] = []
+
+    class _FakeResumedApi:
+        async def get_session_context(self, session_id: str, role: str, user_id: str, child_profile_id: int | None = None):
+            from apps.agent.mindcare_client import MindCareSessionContext
+            return MindCareSessionContext(
+                session_id=session_id,
+                conversation_id="conv-resumed-1",
+                role="child_buddy",
+                user_id=user_id,
+                recent_conversation=[{"sender": "child", "message": "Take me to my mood page"}],
+            )
+
+        async def get_worker_context(self, session_id: str, conversation_id: str | None = None):
+            return {
+                "user_id": "child-1",
+                "user_role": "Child",
+                "child_profile_id": 1,
+                "conversation_context": {
+                    "conversation_id": "conv-resumed-1",
+                    "last_navigated_route": "/Child/Mood",
+                    "recent_history": [{"sender": "child", "message": "Take me to my mood page"}],
+                },
+            }
+
+    assistant = MindCareAssistant(
+        settings=Settings(),
+        mode="child_buddy",
+        user_id="child-1",
+        session_id="vs-resumed",
+        api_client=_FakeResumedApi(),  # type: ignore[arg-type]
+        on_text_fallback=lambda text: spoken.append(text),
+    )
+    await assistant.on_enter()
+    assert spoken == []

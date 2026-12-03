@@ -339,6 +339,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const panelOpenKey = `${idKey}-open`;
+    const voiceActiveKey = `${idKey}-voice-active`;
     const togglePanel = (open) => {
         const shouldOpen = typeof open === 'boolean' ? open : panel.classList.contains('d-none');
         panel.classList.toggle('d-none', !shouldOpen);
@@ -357,6 +358,12 @@ document.addEventListener('DOMContentLoaded', () => {
         togglePanel(true);
     }
     confirmPendingNavigation();
+    if (sessionStorage.getItem(voiceActiveKey) === 'true') {
+        togglePanel(true);
+        switchMode('voice').then(() => {
+            voiceStartBtn?.click();
+        });
+    }
 
     trigger.addEventListener('click', () => togglePanel());
     closeBtn?.addEventListener('click', () => togglePanel(false));
@@ -474,6 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             };
                             setPendingTask(pending);
                             renderApprovalCard(pending);
+                            togglePanel(true);
                         }
                     } catch {
                         // ignore malformed approval payload
@@ -506,6 +514,7 @@ document.addEventListener('DOMContentLoaded', () => {
             await room.connect(activeVoiceSession.liveKitUrl, activeVoiceSession.token);
             await room.localParticipant.setMicrophoneEnabled(true);
             isMuted = false;
+            sessionStorage.setItem(voiceActiveKey, 'true');
             setVoiceState(STATES.Listening);
         } catch (err) {
             stopVoiceMedia();
@@ -530,9 +539,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    voiceEndBtn?.addEventListener('click', () => endVoiceSession('Completed'));
+    voiceEndBtn?.addEventListener('click', () => {
+        sessionStorage.removeItem(voiceActiveKey);
+        endVoiceSession('Completed');
+    });
 
     endConvBtn?.addEventListener('click', async () => {
+        sessionStorage.removeItem(voiceActiveKey);
         if (isVoiceActive()) {
             await endVoiceSession('Completed');
         }

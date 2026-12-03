@@ -283,3 +283,83 @@ async def test_capabilities_help_for_parent_and_child() -> None:
     assert c_help.handled_by_worker is True
     assert "journal" in c_help.final_response.lower()
     assert "breathing" in c_help.final_response.lower()
+    assert c_help.updated_context is not None
+    assert c_help.updated_context.last_route_key == "demo"
+
+
+@pytest.mark.asyncio
+async def test_child_daily_insights_nav_demo_followup_and_tone_guidance() -> None:
+    specs = _all_specs() + [
+        CapabilitySpec(capability_id="navigation.open_page", name="Nav", allowed_roles=["Child", "Parent"], required_parameters=["routeKey"]),
+    ]
+
+    class _NavAndJournalClassifier(IntentClassifier):
+        async def classify(self, input_text: str, user_role: str, current_route: str | None = None, page_context: dict[str, Any] | None = None) -> IntentResult:
+            low = input_text.lower()
+            if "yes, save" in low:
+                return IntentResult(
+                    intent_type=IntentType.JOURNAL,
+                    operation="save_entry",
+                    missing_information=["bestPart", "difficultPart", "dayDescription"],
+                    requires_clarification=True,
+                    is_action_oriented=True,
+                )
+            if "open that" in low:
+                return IntentResult(
+                    intent_type=IntentType.NAVIGATION,
+                    operation="open_page",
+                    parameters={"routeKey": "that"},
+                    is_action_oriented=True,
+                )
+            return IntentResult(intent_type=IntentType.CONVERSATION, is_action_oriented=False)
+
+    class _NavExec(_EnhancementsExecutor):
+        async def execute(self, capability_id: str, parameters: dict[str, Any], execution_context: dict[str, Any]) -> CapabilityExecutionResult:
+            if capability_id == "navigation.open_page":
+                rk = parameters.get("routeKey")
+                route_map = {"child_daily_insights": "/Child/DailyInsights", "demo": "/Home/Demo"}
+                return CapabilityExecutionResult(
+                    execution_id="ex-nav",
+                    capability_id=capability_id,
+                    success=True,
+                    summary=f"Opening {rk}.",
+                    result_data={"route": route_map.get(str(rk), "/Child/Index"), "page": rk},
+                )
+            return await super().execute(capability_id, parameters, execution_context)
+
+    runtime = WorkerRuntimeService(
+        capability_client=_StubCapClient(specs),
+        executor=_NavExec(),
+        state_store=InMemoryWorkflowStateStore(),
+        main_agent=MainAIAgent(classifier=_NavAndJournalClassifier(), capability_client=_StubCapClient(specs)),
+    )
+    child_ctx = AuthenticatedUserContext(user_id="c1", user_role="Child", child_profile_id=1)
+
+    # 1. Child "take me to my daily insights page" -> /Child/DailyInsights
+    r_daily = await runtime.handle_turn(MainAgentRequest(request_id="d1", input_text="Okay, take me to my daily insights page.", input_source="voice", conversation_id="c-nav", user_context=child_ctx))
+    assert r_daily.navigation_route == "/Child/DailyInsights"
+
+    # 2. "What can you do?" -> "Ah yes, open that." -> /Home/Demo
+    r_help = await runtime.handle_turn(MainAgentRequest(request_id="d2", input_text="What can you do?", input_source="voice", conversation_id="c-demo", user_context=child_ctx))
+    r_open = await runtime.handle_turn(MainAgentRequest(request_id="d3", input_text="Ah yes, open that.", input_source="voice", conversation_id="c-demo", user_context=child_ctx.model_copy(update={"conversation_context": r_help.updated_context})))
+    assert r_open.navigation_route == "/Home/Demo"
+
+    # 3. "Yes, save it." reuses pending_journal_draft without re-asking for bestPart/difficultPart/dayDescription
+    from apps.agent.worker.schemas import ConversationContextModel
+    draft_ctx = ConversationContextModel(
+        conversation_id="c-j",
+        pending_journal_draft={"bestPart": "Finished project", "difficultPart": "Worry about marks", "dayDescription": "Mid"},
+    )
+    r_save = await runtime.handle_turn(MainAgentRequest(request_id="d4", input_text="Yes, save it.", input_source="voice", conversation_id="c-j", user_context=child_ctx.model_copy(update={"conversation_context": draft_ctx})))
+    assert r_save.requires_information is False
+    assert r_save.requires_approval is True
+    assert r_save.approval_request is not None
+    assert r_save.approval_request.capability_id == "journal.submit"
+
+    # 4. MindCareVoiceIntelligence.guidance() includes observed voice/tone cue
+    intel = MindCareVoiceIntelligence(analyze=None, api_client=None, session_id="vs-g", mode="child_buddy")
+    intel.latest_emotion_cue = EmotionCueObservation(
+        possible_state="uncertain", possible_sarcasm=True, confidence=0.38, analysis_quality="limited", session_id="vs-g"
+    )
+    assert "observed voice/tone cue" in intel.guidance().lower()
+    assert "sarcasm" in intel.guidance().lower()

@@ -118,6 +118,7 @@ class ConversationContextModel(BaseModel):
     last_report: LastReportContext | None = None
     pending_clarification: PendingClarificationContext | None = None
     pending_approval_task_id: str | None = None
+    pending_journal_draft: dict[str, Any] | None = None
     is_ended: bool = False
     recent_history: list[dict[str, str]] = Field(default_factory=list)
 
