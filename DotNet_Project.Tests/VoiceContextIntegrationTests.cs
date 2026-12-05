@@ -1,9 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
+using DotNet_Project.Data;
 using DotNet_Project.DTOs;
+using DotNet_Project.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DotNet_Project.Tests;
 
@@ -110,6 +114,37 @@ public class VoiceContextIntegrationTests(TestWebApplicationFactory factory)
         Assert.Equal("I feel nervous about my maths test.", ctx2.RecentConversation[0].Message);
         Assert.Contains(ctx2.Memories, m => m.Value.Contains("stretching breaks"));
 
+        using (var scope = appFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var profile = await db.ChildProfiles.SingleAsync(x => x.Id == ctx2.ChildProfileId);
+            var planService = scope.ServiceProvider.GetRequiredService<IActionPlanService>();
+            var plan = await planService.CreatePlanAsync(profile.ParentUserId, new CreateActionPlanRequest
+            {
+                ChildProfileId = profile.Id,
+                Title = "Voice feedback plan",
+                Items =
+                [
+                    new() { Title = "Completed calm activity", Category = ActionItemCategories.Relaxation },
+                    new() { Title = "Skipped movement activity", Category = ActionItemCategories.PhysicalActivity }
+                ]
+            });
+            await planService.RecordChildCompletionAsync(profile.Id, plan.Items[0].Id, new SubmitCompletionRequest
+            {
+                Status = ActionItemCompletionStatuses.Completed
+            });
+            await planService.RecordChildCompletionAsync(profile.Id, plan.Items[1].Id, new SubmitCompletionRequest
+            {
+                Status = ActionItemCompletionStatuses.Skipped
+            });
+        }
+
+        var childFeedbackContext = await svcClient.GetFromJsonAsync<VoiceContextResponse>(
+            $"/api/voice/context?sessionId={sess2.SessionId}");
+        Assert.NotNull(childFeedbackContext?.ActivityFeedback);
+        Assert.Contains("Completed calm activity", childFeedbackContext!.ActivityFeedback!.RecentCompletedTitles);
+        Assert.Contains("Skipped movement activity", childFeedbackContext.ActivityFeedback.RecentSkippedTitles);
+
         var histRes = await svcClient.GetFromJsonAsync<ChatHistoryResponse>($"/api/voice/conversations/{convId}/history?sessionId={sess2.SessionId}&take=10");
         Assert.NotNull(histRes);
         Assert.Single(histRes!.Messages);
@@ -126,5 +161,6 @@ public class VoiceContextIntegrationTests(TestWebApplicationFactory factory)
 
         var pCtx = await svcClient.GetFromJsonAsync<VoiceContextResponse>($"/api/voice/context?sessionId={pSess.SessionId}");
         Assert.DoesNotContain("nervous about my maths test", pCtx!.FormattedContext);
+        Assert.Null(pCtx.ActivityFeedback);
     }
 }

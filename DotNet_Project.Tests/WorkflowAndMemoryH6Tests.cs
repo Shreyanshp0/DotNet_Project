@@ -111,6 +111,19 @@ public class WorkflowAndMemoryH6Tests(TestWebApplicationFactory factory)
         var childMems = await memSvc.GetChildMemoriesAsync(profile.Id);
         Assert.Contains(childMems, m => m.Category == AIMemoryCategories.ActivityPreference);
         Assert.Contains(childMems, m => m.Key == "language_preference" && m.Value == "Hindi");
+
+        await memSvc.ExtractAndStoreFromChildTurnAsync(
+            profile.Id,
+            "conv-support",
+            "Please listen before offering advice, and please do not suggest breathing exercises.",
+            []);
+        var supportMems = await memSvc.GetChildMemoriesAsync(profile.Id);
+        Assert.Contains(supportMems, m =>
+            m.Category == AIMemoryCategories.CommunicationPreference &&
+            m.Key == "support_style" &&
+            m.SourceType == "UserStated");
+        Assert.Contains(supportMems, m =>
+            m.Category == AIMemoryCategories.ActivityPreference && m.Key == "declined_activity_breathing");
         Assert.Empty(await memSvc.GetParentMemoriesAsync(parent.Id));
     }
 

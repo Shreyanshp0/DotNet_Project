@@ -67,6 +67,8 @@ public class ActionPlanFeedbackSummary
     public List<string> HelpfulCategories { get; set; } = new();
     public List<string> UnhelpfulOrSkippedCategories { get; set; } = new();
     public List<string> RecentAssignedTitles { get; set; } = new();
+    public List<string> RecentCompletedTitles { get; set; } = new();
+    public List<string> RecentSkippedTitles { get; set; } = new();
     public int TotalCompleted { get; set; }
     public int TotalSkipped { get; set; }
     public int TotalPostponed { get; set; }

@@ -175,10 +175,14 @@ async def test_emotion_cue_proactive_breathing_and_approval_sync() -> None:
         on_approval_request=lambda req: approvals.append(req),
     )
 
-    # Emotion cue triggers proactive breathing offer
+    # Inferred emotion cues alone must not trigger an activity offer.
     d1 = await assistant.evaluate_capability("hmm okay")
+    assert d1.requires_capability is False
+
+    # An explicit request for a grounding activity may offer one.
+    d1 = await assistant.evaluate_capability("Could you suggest a grounding activity?")
     assert d1.requires_capability is True
-    assert "breathing" in (d1.conversational_reply or "").lower()
+    assert "grounding" in (d1.conversational_reply or "").lower()
 
     # Approval-required action publishes to on_approval_request
     d2 = await assistant.evaluate_capability("Forget cricket")

@@ -331,6 +331,9 @@ public class ActionPlanService(ApplicationDbContext db) : IActionPlanService
         var categoryRatings = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
         var categorySkipped = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var recentTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var recentCompletedTitles = new List<(DateTime UpdatedAt, string Title)>();
+        var recentSkippedTitles = new List<(DateTime UpdatedAt, string Title)>();
+        var recentCutoff = DateTime.UtcNow.AddDays(-30);
         var totalCompleted = 0;
         var totalSkipped = 0;
         var totalPostponed = 0;
@@ -340,11 +343,16 @@ public class ActionPlanService(ApplicationDbContext db) : IActionPlanService
             recentTitles.Add(item.Title);
             foreach (var c in item.Completions)
             {
-                if (c.Status == ActionItemCompletionStatuses.Completed) totalCompleted++;
+                if (c.Status == ActionItemCompletionStatuses.Completed)
+                {
+                    totalCompleted++;
+                    if (c.UpdatedAt >= recentCutoff) recentCompletedTitles.Add((c.UpdatedAt, item.Title));
+                }
                 else if (c.Status == ActionItemCompletionStatuses.Skipped)
                 {
                     totalSkipped++;
                     categorySkipped[item.Category] = categorySkipped.GetValueOrDefault(item.Category) + 1;
+                    if (c.UpdatedAt >= recentCutoff) recentSkippedTitles.Add((c.UpdatedAt, item.Title));
                 }
                 else if (c.Status == ActionItemCompletionStatuses.Postponed) totalPostponed++;
 
@@ -376,6 +384,18 @@ public class ActionPlanService(ApplicationDbContext db) : IActionPlanService
             HelpfulCategories = helpful,
             UnhelpfulOrSkippedCategories = unhelpfulOrSkipped,
             RecentAssignedTitles = recentTitles.Take(15).ToList(),
+            RecentCompletedTitles = recentCompletedTitles
+                .OrderByDescending(x => x.UpdatedAt)
+                .Select(x => x.Title)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList(),
+            RecentSkippedTitles = recentSkippedTitles
+                .OrderByDescending(x => x.UpdatedAt)
+                .Select(x => x.Title)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList(),
             TotalCompleted = totalCompleted,
             TotalSkipped = totalSkipped,
             TotalPostponed = totalPostponed

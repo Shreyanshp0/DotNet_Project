@@ -106,8 +106,8 @@ application.
 ```
 
 The test suite includes offline tests for the voice worker, mode isolation, safety,
-acoustic analysis, emotion fusion, and the optional SER provider contract. The SER
-tests use a fake provider and do not download model weights.
+acoustic analysis, emotion fusion, optional SER, and deterministic Child Buddy
+personalization. The SER tests use a fake provider and do not download model weights.
 
 ## Optional speech-emotion recognition
 

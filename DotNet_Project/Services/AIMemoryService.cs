@@ -392,6 +392,34 @@ public class AIMemoryService(ApplicationDbContext db) : IAIMemoryService
             });
         }
 
+        if (Regex.IsMatch(message,
+                @"\b(?:i prefer (?:you to )?(?:listen|listening)|i just want you to listen|(?:please\s+)?just listen|i only want to talk|please listen before (?:giving|offering) advice|i don't want advice|i do not want advice|i'd rather just talk)\b",
+                RegexOptions.IgnoreCase))
+        {
+            results.Add(new UpsertMemoryRequest
+            {
+                Category = AIMemoryCategories.CommunicationPreference,
+                Key = "support_style",
+                Value = "Prefers listening before suggestions",
+                Confidence = AIMemoryConfidence.Inferred,
+                ExpiresAt = DateTime.UtcNow.AddDays(90)
+            });
+        }
+
+        if (Regex.IsMatch(message,
+                @"\b(?:i don't like|i do not like|please don't suggest|please do not suggest)\s+(?:doing\s+)?breathing(?:\s+exercises?)?\b",
+                RegexOptions.IgnoreCase))
+        {
+            results.Add(new UpsertMemoryRequest
+            {
+                Category = AIMemoryCategories.ActivityPreference,
+                Key = "declined_activity_breathing",
+                Value = "Does not want breathing exercises suggested",
+                Confidence = AIMemoryConfidence.Inferred,
+                ExpiresAt = DateTime.UtcNow.AddDays(90)
+            });
+        }
+
         if (lower.Contains("speak in hindi") || lower.Contains("talk in hindi"))
         {
             results.Add(new UpsertMemoryRequest

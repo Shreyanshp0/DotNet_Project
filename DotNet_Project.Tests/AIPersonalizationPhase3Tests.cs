@@ -110,7 +110,8 @@ public class AIPersonalizationPhase3Tests
             Title = "Initial Plan",
             Items = new List<CreateActionItemRequest>
             {
-                new() { Title = "5-Minute Calm Breathing Break", Category = ActionItemCategories.Relaxation, RecurrenceType = RecurrenceTypes.None }
+                new() { Title = "5-Minute Calm Breathing Break", Category = ActionItemCategories.Relaxation, RecurrenceType = RecurrenceTypes.None },
+                new() { Title = "Stretching Break", Category = ActionItemCategories.PhysicalActivity, RecurrenceType = RecurrenceTypes.None }
             }
         });
 
@@ -121,10 +122,16 @@ public class AIPersonalizationPhase3Tests
             HelpfulnessRating = 1,
             Feedback = "Didn't help me relax"
         });
+        await planSvc.RecordChildCompletionAsync(profileA.Id, plan.Items[1].Id, new SubmitCompletionRequest
+        {
+            Status = ActionItemCompletionStatuses.Skipped
+        });
 
         var feedbackSummary = await planSvc.GetChildFeedbackSummaryAsync(profileA.Id);
         Assert.Contains(ActionItemCategories.Relaxation, feedbackSummary.UnhelpfulOrSkippedCategories);
         Assert.Contains("5-Minute Calm Breathing Break", feedbackSummary.RecentAssignedTitles);
+        Assert.Contains("5-Minute Calm Breathing Break", feedbackSummary.RecentCompletedTitles);
+        Assert.Contains("Stretching Break", feedbackSummary.RecentSkippedTitles);
 
         var evidenceSvc = new WellbeingEvidenceService(db);
         var contextSvc = new AIContextService(db, evidenceSvc);

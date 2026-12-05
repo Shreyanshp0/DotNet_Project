@@ -77,6 +77,13 @@ public class VoiceLinkedChildDto
     public int Age { get; set; }
 }
 
+public class VoiceActivityFeedbackDto
+{
+    public List<string> RecentCompletedTitles { get; set; } = new();
+    public List<string> RecentSkippedTitles { get; set; } = new();
+    public List<string> UnhelpfulOrSkippedCategories { get; set; } = new();
+}
+
 public class VoiceContextResponse
 {
     public string SessionId { get; set; } = string.Empty;
@@ -91,6 +98,7 @@ public class VoiceContextResponse
     public string EmotionalMemoryContext { get; set; } = string.Empty;
     public List<AIMemoryItemDto> Memories { get; set; } = new();
     public List<string> ActiveActivities { get; set; } = new();
+    public VoiceActivityFeedbackDto? ActivityFeedback { get; set; }
     public List<VoiceLinkedChildDto> LinkedChildren { get; set; } = new();
     public List<ChatMessageDto> RecentConversation { get; set; } = new();
 }

@@ -120,7 +120,7 @@ async def test_h5_conversation_continuity_and_capability_callback() -> None:
         on_capability_result=lambda res: events.append(f"{res.capability}:{res.status.value}"),
     )
 
-    offer = await assistant.evaluate_capability("I feel stressed")
+    offer = await assistant.evaluate_capability("I feel stressed. What can I do?")
     assert offer.requires_capability is True
     assert "breathing exercise" in (offer.conversational_reply or "").lower()
     assert len(api.calls) == 0

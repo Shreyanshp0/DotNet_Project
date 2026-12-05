@@ -84,7 +84,7 @@ DotNet_Project.slnx
 │   ├── Views/                # Razor views & shared layout/partials
 │   └── wwwroot/              # Custom CSS & JS
 ├── DotNet_Project.Tests/     # xUnit + WebApplicationFactory automated test suite
-├── docs/                     # Phase 0–4 & Voice Phase A architecture and implementation docs
+├── docs/                     # Phase 0–5 & Voice Phase A architecture and implementation docs
 └── voice-agent/              # Adapted Python LiveKit + Sarvam + Gemini + FastAPI voice backend
 ```
 
@@ -228,4 +228,6 @@ cd voice-agent
 source .venv/bin/activate
 python -m pytest
 ```
-Includes **243** offline unit and FastAPI integration tests covering English/Hindi/Hinglish switching, Child/Parent prompt separation, safety classification (`112`/`1098`), RAG sanitization, multimodal emotion fusion, acoustic analysis, optional SER, emotional memory, and service-token auth.
+Includes offline unit and FastAPI integration tests covering English/Hindi/Hinglish switching, Child/Parent prompt separation, safety classification (`112`/`1098`), RAG sanitization, multimodal emotion fusion, acoustic analysis, optional SER, emotional memory, adaptive child-led activity selection, and service-token auth.
+
+Phase 5 design and privacy boundaries are documented in [docs/V5_ADAPTIVE_MINDCARE_BUDDY.md](docs/V5_ADAPTIVE_MINDCARE_BUDDY.md).

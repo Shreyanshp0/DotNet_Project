@@ -9,8 +9,8 @@ from livekit import rtc
 from livekit.agents import Agent, ModelSettings, llm
 
 from apps.agent import mindcare_prompts, safety
+from apps.agent.adaptive_engine import AdaptiveConversationEngine
 from apps.agent.emotion.acoustic_analyzer import AsyncAcousticProcessor, BoundedAudioBuffer
-from apps.agent.emotion.emotion_evidence import evaluate_verbal
 from apps.agent.capabilities import (
     CapabilityRequest,
     CapabilityResult,
@@ -116,6 +116,7 @@ class MindCareAssistant(Agent):
         self._on_navigation_event = on_navigation_event
         self._linked_children: list[LinkedChildContext] = []
         self._conversation_context: ConversationContextModel | None = None
+        self._adaptive_engine = AdaptiveConversationEngine()
         self._acoustic_processor = acoustic_processor
         self._audio_buffer = (
             BoundedAudioBuffer(max_duration_ms=acoustic_processor._cfg.max_buffer_duration_ms)
@@ -259,11 +260,6 @@ class MindCareAssistant(Agent):
     async def evaluate_capability(self, user_text: str) -> MainAIDecision:
         """Decide whether a user turn requires a workflow, capability, or normal conversation."""
         lang = self._language.preview(user_text, self._stt_language)
-        current_emotion_report = (
-            evaluate_verbal(user_text, lang.value)
-            if self._mode == "child_buddy"
-            else None
-        )
         session_id = self._session_id or "local-session"
         user_id = self._user_id or "local-user"
 
@@ -418,22 +414,34 @@ class MindCareAssistant(Agent):
                     )
 
         req: CapabilityRequest | None = None
-        if self._pending_offer in ("breathing.start", "game.start"):
+        if self._pending_offer is not None:
             offered = self._pending_offer
             self._pending_offer = None
             if re.search(r"\b(yes|yeah|sure|ok|okay|please|haan|हाँ)\b", user_text, re.IGNORECASE):
-                dur_match = re.search(r"\b(\d{1,2})\s*(?:min|minute|minutes)\b", user_text, re.IGNORECASE)
-                dur = max(1, min(15, int(dur_match.group(1)))) if dur_match else 3
-                req = CapabilityRequest(
-                    session_id=self._session_id or "local-session",
-                    mode=self._mode,
-                    user_id=self._user_id or "local-user",
-                    child_profile_id=self._child_profile_id,
-                    capability=offered,
-                    parameters={"style": "Gentle", "durationMinutes": dur} if offered == "breathing.start" else {"gameType": "Grounding"},
-                    language=lang,
-                    rationale=f"Child accepted offered {offered} activity.",
-                )
+                activity = self._adaptive_engine.activity_for(offered)
+                if activity is not None:
+                    parameters = dict(activity.parameters)
+                    dur_match = re.search(
+                        r"\b(\d{1,2})\s*(?:min|minute|minutes)\b",
+                        user_text,
+                        re.IGNORECASE,
+                    )
+                    if activity.capability == "breathing.start":
+                        parameters["durationMinutes"] = (
+                            max(1, min(15, int(dur_match.group(1)))) if dur_match else 3
+                        )
+                    req = CapabilityRequest(
+                        session_id=session_id,
+                        mode=self._mode,
+                        user_id=user_id,
+                        child_profile_id=self._child_profile_id,
+                        capability=offered,
+                        parameters=parameters,
+                        language=lang,
+                        rationale=f"Child accepted offered {offered} activity.",
+                    )
+            else:
+                self._adaptive_engine.note_declined(offered)
 
         if req is None:
             req = detect_capability_intent(
@@ -446,44 +454,40 @@ class MindCareAssistant(Agent):
             )
 
         if req is None:
-            if self._mode == "child_buddy" and re.search(
-                r"\b(i feel stressed|i am stressed|feeling stressed|i feel anxious|i am nervous)\b",
-                user_text,
-                re.IGNORECASE,
-            ):
-                self._pending_offer = "breathing.start"
+            context = self._session_context
+            activity = self._adaptive_engine.select_activity(
+                text=user_text,
+                mode=self._mode,
+                age=context.age if context is not None else None,
+                memories=self._long_term_memories,
+                feedback=(
+                    context.activity_feedback
+                    if self._mode == "child_buddy" and context is not None
+                    else None
+                ),
+                active_activities=(
+                    context.active_activities
+                    if self._mode == "child_buddy" and context is not None
+                    else None
+                ),
+                language=lang,
+            )
+            if activity is not None:
+                self._pending_offer = activity.capability
+                self._adaptive_engine.note_suggested(activity.capability)
+                if self._intelligence is not None:
+                    self._intelligence.note_suggested_activity(activity.capability)
                 return MainAIDecision(
                     requires_capability=True,
-                    conversational_reply="It sounds like a lot is on your mind. Would you like to try a short breathing exercise together?",
+                    conversational_reply=activity.prompt(lang),
                 )
-            if (
-                self._mode == "child_buddy"
-                and self._intelligence is not None
-                and current_emotion_report is not None
-                and not current_emotion_report.explicit_self_report
-                and not current_emotion_report.corrected
-            ):
-                cue = self._intelligence.get_active_emotion_cue()
-                suggested = getattr(self._intelligence, "_suggested_activities", [])
-                if cue is not None and cue.uncertainty != "high":
-                    if cue.possible_state == "nervousness" and "breathing.start" not in suggested:
-                        self._pending_offer = "breathing.start"
-                        self._intelligence.note_suggested_activity("breathing.start")
-                        return MainAIDecision(
-                            requires_capability=True,
-                            conversational_reply="It sounds like you might be feeling a bit nervous. Would you like to try a short, calm breathing exercise together?",
-                        )
-                    if cue.possible_state == "frustration" and "game.start" not in suggested:
-                        self._pending_offer = "game.start"
-                        self._intelligence.note_suggested_activity("game.start")
-                        return MainAIDecision(
-                            requires_capability=True,
-                            conversational_reply="That sounds really frustrating. Would you like to try a quick 5-senses grounding activity to reset?",
-                        )
             return MainAIDecision(requires_capability=False)
 
         result = await self._orchestrator.dispatch(req)
-        if self._intelligence is not None:
+        activity = self._adaptive_engine.activity_for(req.capability)
+        if activity is not None:
+            self._adaptive_engine.note_suggested(req.capability)
+        if activity is not None and self._intelligence is not None:
             self._intelligence.note_suggested_activity(req.capability)
         if result.status == CapabilityStatus.NEEDS_CONFIRMATION:
             self._pending_confirmation_id = req.request_id
@@ -607,6 +611,21 @@ class MindCareAssistant(Agent):
                     f"{backend_context}\n\n[RECENT CONVERSATION HISTORY]\n" + "\n".join(hist_lines)
                 ).strip()
         memories = self._long_term_memories
+        guidance = [
+            note
+            for note in (
+                self._intelligence.guidance(current_text=question)
+                if self._intelligence
+                else "",
+                self._adaptive_engine.guidance(
+                    question,
+                    self._mode,
+                    memories,
+                    language,
+                ),
+            )
+            if note
+        ]
 
         context = mindcare_prompts.turn_context(
             mode=self._mode,
@@ -615,11 +634,7 @@ class MindCareAssistant(Agent):
             backend_context=backend_context,
             memories=memories,
             summary=self._memory.summary if self._memory else "",
-            guidance=(
-                self._intelligence.guidance(current_text=question)
-                if self._intelligence
-                else ""
-            ),
+            guidance="\n".join(guidance),
             age=self._session_context.age if self._session_context else None,
         )
         prepared.items[index] = messages[-1].model_copy(

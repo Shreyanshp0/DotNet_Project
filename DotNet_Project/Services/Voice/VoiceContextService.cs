@@ -82,6 +82,12 @@ public class VoiceContextService(
                     : string.Empty,
                 Memories = memories.Select(MapMemory).ToList(),
                 ActiveActivities = plans.SelectMany(p => p.Items).Select(i => i.Title).Take(8).ToList(),
+                ActivityFeedback = feedback is null ? null : new VoiceActivityFeedbackDto
+                {
+                    RecentCompletedTitles = feedback.RecentCompletedTitles,
+                    RecentSkippedTitles = feedback.RecentSkippedTitles,
+                    UnhelpfulOrSkippedCategories = feedback.UnhelpfulOrSkippedCategories.Take(8).ToList()
+                },
                 RecentConversation = history
             };
         }

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Literal, Protocol
 
 import aiohttp
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import AliasChoices, BaseModel, Field, ValidationError
 
 logger = logging.getLogger("mindcare-voice-agent")
 
@@ -20,6 +20,31 @@ class MindCareMemoryItem(BaseModel):
     key: str = Field(default="", max_length=100)
     value: str = Field(default="", max_length=500)
     confidence: str = Field(default="Inferred", max_length=20)
+    source_type: str = Field(
+        default="",
+        max_length=40,
+        validation_alias=AliasChoices("source_type", "sourceType"),
+    )
+
+
+class MindCareActivityFeedback(BaseModel):
+    recent_completed_titles: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        validation_alias=AliasChoices("recent_completed_titles", "recentCompletedTitles"),
+    )
+    recent_skipped_titles: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        validation_alias=AliasChoices("recent_skipped_titles", "recentSkippedTitles"),
+    )
+    unhelpful_or_skipped_categories: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        validation_alias=AliasChoices(
+            "unhelpful_or_skipped_categories", "unhelpfulOrSkippedCategories"
+        ),
+    )
 
 
 class MindCareSessionContext(BaseModel):
@@ -34,6 +59,7 @@ class MindCareSessionContext(BaseModel):
     emotional_memory_context: str = Field(default="", max_length=1200)
     memories: list[MindCareMemoryItem] = Field(default_factory=list, max_length=12)
     active_activities: list[str] = Field(default_factory=list, max_length=10)
+    activity_feedback: MindCareActivityFeedback | None = None
     recent_conversation: list[dict] = Field(default_factory=list, max_length=15)
 
 
@@ -154,6 +180,7 @@ class MindCareApiClient:
             "emotional_memory_context": data.get("emotional_memory_context") or data.get("emotionalMemoryContext") or "",
             "memories": data.get("memories") or [],
             "active_activities": data.get("active_activities") or data.get("activeActivities") or [],
+            "activity_feedback": data.get("activity_feedback") or data.get("activityFeedback"),
             "recent_conversation": data.get("recent_conversation") or data.get("recentConversation") or [],
         }
 
