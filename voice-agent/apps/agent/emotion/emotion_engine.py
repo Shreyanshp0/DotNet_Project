@@ -12,16 +12,21 @@ from apps.agent.emotion.baseline_manager import AcousticBaselineManager
 from apps.agent.emotion.emotion_config import EmotionConfig
 from apps.agent.emotion.emotion_context import prepare_context
 from apps.agent.emotion.emotion_evidence import (
+    AcousticAssessment,
+    SERAssessment,
+    VerbalAssessment,
     evaluate_acoustic,
     evaluate_ser,
     evaluate_verbal,
-    fuse_evidence,
 )
 from apps.agent.emotion.emotion_models import (
     EmotionAnalysisInput,
     EmotionCueObservation,
     GeminiEmotionInterpretation,
+    PriorEmotionCue,
 )
+from apps.agent.emotion.multimodal_fusion import MultimodalEmotionFusion
+from apps.agent.emotion.ser_models import SERPrediction
 
 logger = logging.getLogger("mindcare-emotion")
 
@@ -40,6 +45,7 @@ class EmotionIntelligenceEngine:
         self._analyze = analyze
         self._cfg = config or EmotionConfig()
         self._baseline_manager = baseline_manager or AcousticBaselineManager()
+        self._fusion = MultimodalEmotionFusion()
         self.provider_failures = 0
         self.provider_timeouts = 0
 
@@ -107,7 +113,12 @@ class EmotionIntelligenceEngine:
         ser_eval = evaluate_ser(
             payload.ser_prediction,
             self._cfg,
-            blocked=verbal_eval.ser_blocked or language.lower() not in ("en", "english"),
+            blocked=(
+                verbal_eval.ser_blocked
+                or language.lower() not in ("en", "english")
+                or not acoustic_eval.available
+                or acoustic_eval.quality != "good"
+            ),
         )
 
         gemini_res: GeminiEmotionInterpretation | None = None
@@ -116,17 +127,27 @@ class EmotionIntelligenceEngine:
                 text=text,
                 language=language,
                 acoustic_obs=acoustic_obs,
+                acoustic=acoustic_eval,
+                verbal=verbal_eval,
+                ser=ser_eval,
+                ser_prediction=payload.ser_prediction,
                 recent_turns=[{"speaker": t.speaker, "text": t.text} for t in recent_turns],
+                prior_emotion_cue=payload.prior_emotion_cue,
             )
 
-        obs = fuse_evidence(
+        obs = self._fusion.fuse(
             verbal=verbal_eval,
             acoustic=acoustic_eval,
             recent_turns=recent_turns,
             gemini=gemini_res,
             language=language,
-            cfg=self._cfg,
+            config=self._cfg,
             ser=ser_eval,
+            acoustic_observation=acoustic_obs,
+            ser_prediction=payload.ser_prediction,
+            source_turn_id=payload.source_turn_id,
+            prior_emotion_cue=payload.prior_emotion_cue,
+            has_transcript=bool(text),
         )
         obs.session_id = payload.session_id
         obs.source_turn_id = payload.source_turn_id
@@ -138,12 +159,27 @@ class EmotionIntelligenceEngine:
         text: str,
         language: str,
         acoustic_obs: AcousticObservation | None,
+        acoustic: AcousticAssessment,
+        verbal: VerbalAssessment,
+        ser: SERAssessment,
+        ser_prediction: SERPrediction | None,
         recent_turns: list[dict[str, str]],
+        prior_emotion_cue: PriorEmotionCue | None,
     ) -> GeminiEmotionInterpretation | None:
         if self._analyze is None:
             return None
         request_data = {
             "transcript": {"text": text[:500], "language": language},
+            "verbal_evidence": {
+                "possible_state": verbal.state,
+                "explicit_self_report": verbal.explicit_self_report,
+                "child_correction": verbal.corrected,
+                "denied_state": verbal.denied_state,
+                "negated_or_past": verbal.negated_or_past,
+                "evidence": verbal.evidence[:4],
+                "valence": verbal.valence,
+                "arousal": verbal.arousal,
+            },
             "acoustic_summary": (
                 {
                     "duration_ms": acoustic_obs.duration_ms,
@@ -152,11 +188,46 @@ class EmotionIntelligenceEngine:
                     "pitch_std_hz": acoustic_obs.pitch_std_hz,
                     "pause_count": acoustic_obs.pause_count,
                     "analysis_quality": acoustic_obs.analysis_quality,
+                    "vocal_activation": acoustic.vocal_activation,
                 }
-                if acoustic_obs is not None and acoustic_obs.analysis_quality == "good"
+                if acoustic_obs is not None and acoustic.available
+                else None
+            ),
+            "ser_prediction": (
+                {
+                    "possible_state": ser.state if ser.available else None,
+                    "confidence": ser.confidence if ser.available else None,
+                    "eligible_as_supporting_evidence": ser.available,
+                    "uncertainty": (
+                        "low" if ser.available else "high"
+                    ),
+                }
+                if ser_prediction is not None
                 else None
             ),
             "recent_turns": recent_turns,
+            "prior_emotion_cue": (
+                prior_emotion_cue.model_dump(mode="json")
+                if prior_emotion_cue is not None
+                else None
+            ),
+            "preliminary_conflicts": (
+                [
+                    "SER differs from an explicit child statement."
+                ]
+                if (
+                    ser.available
+                    and verbal.explicit_self_report
+                    and ser.state is not None
+                    and ser.state != "uncertain"
+                    and (
+                        ser.state == verbal.denied_state
+                        if verbal.denied_state is not None
+                        else ser.state != verbal.state
+                    )
+                )
+                else []
+            ),
         }
         try:
             raw = await asyncio.wait_for(

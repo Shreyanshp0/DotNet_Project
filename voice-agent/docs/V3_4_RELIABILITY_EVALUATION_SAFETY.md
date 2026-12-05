@@ -4,7 +4,7 @@
 
 - **V3.1 (Acoustic Analysis)**: Verified complete (`acoustic_analyzer.py`, `acoustic_models.py`, `acoustic_config.py`, non-blocking `MindCareAssistant.stt_node` frame tap, `BoundedAudioBuffer`, `AsyncAcousticProcessor`).
 - **V3.2 (Emotion Intelligence)**: Verified complete (`emotion_engine.py`, `emotion_models.py`, `emotion_context.py`, `emotion_evidence.py`, `emotion_config.py`, `providers.build_emotion_analyzer`).
-- **V3.3 (Adaptive Responses — Prerequisite Gap & Fix)**: V3.3 had not yet been implemented when V3.4 began. Per Section 1.3, the minimum necessary V3.3 prerequisite was implemented in `apps/agent/emotion/response_adapter.py` (`adapt_response_guidance`) and wired into `MindCareVoiceIntelligence.guidance()` for `child_buddy` only.
+- **V3.3 (Multimodal Emotion Intelligence)**: At the V3.4 baseline, only the minimum response adapter prerequisite existed. The expanded source-aware fusion and valence/arousal implementation is documented in [V3_3_MULTIMODAL_EMOTION_INTELLIGENCE.md](V3_3_MULTIMODAL_EMOTION_INTELLIGENCE.md); it preserves the V3.4 session, safety, and privacy boundaries.
 - **V3.4 Baseline**: `139 passed` in `9.31 s` prior to V3.4 edits.
 
 ---
@@ -41,11 +41,11 @@ Run via `.venv/bin/python -m evaluation.emotion.report`:
 - **English**: `11/12` (`0.917`)
 - **Hindi**: `8/8` (`1.0`)
 - **Hinglish**: `7/7` (`1.0`)
-- **Uncertain (abstention) rate**: `0.185`
+- **Uncertain (abstention) rate**: `0.481`
 - **False-positive rate**: `0.0`
 - **False-negative rate**: `0.0`
 - **Response adaptation checks**: `27/27` passed (no label leakage, no adaptation on `neutral`/`uncertain`)
-- **Avg / Max latency**: `0.097 ms / 0.686 ms`
+- **Avg / Max latency**: `0.130 ms / 0.627 ms`
 
 ---
 
@@ -67,7 +67,7 @@ Run via `.venv/bin/python -m evaluation.emotion.report`:
 
 - **Acoustic extraction** (V3.1): `19.40 ms` avg (`1 s @ 16 kHz`), `71.04 ms` avg (`4 s @ 48 kHz`), `< 2%` overhead.
 - **Emotion local fallback** (V3.2): `0.076 ms` avg, `0.653 ms` max.
-- **Evaluation suite** (27 cases): `0.097 ms` avg, `0.686 ms` max.
+- **Evaluation suite** (27 cases): `0.130 ms` avg, `0.627 ms` max.
 
 ---
 

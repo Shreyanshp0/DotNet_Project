@@ -9,15 +9,12 @@ from apps.agent.emotion.acoustic_models import AcousticObservation
 from apps.agent.emotion.emotion_config import EmotionConfig
 from apps.agent.emotion.emotion_models import (
     ConversationTurnContext,
-    EmotionAnalysisQuality,
     EmotionCueObservation,
-    EvidenceBundle,
-    EvidenceStrength,
     GeminiEmotionInterpretation,
     PossibleState,
-    UncertaintyLevel,
 )
 from apps.agent.emotion.ser_models import SERPrediction
+from apps.agent.emotion.valence_arousal import VocalActivation
 
 _NEGATION_PREFIX = r"(?:not|never|don't|do not|didn't|am not|i'm not|isn't|nahi|nahin|नहीं|मत)"
 
@@ -39,6 +36,14 @@ _QUESTION_ABOUT_EMOTION = re.compile(
 _SELF_REPORT_NEUTRAL = re.compile(
     r"\b(?:i(?:'m| am)\s+(?:fine|okay|ok|good)|i\s+feel\s+(?:fine|okay|ok|good))\b|"
     r"(?:main\s+theek\s+hoon|मैं\s+ठीक\s+हूँ)",
+    re.I,
+)
+_LOW_AROUSAL_SELF_REPORT = re.compile(
+    r"\b(?:i(?:'m| am)\s+|i\s+feel\s+)(?:very\s+)?(?:calm|relaxed|peaceful)\b",
+    re.I,
+)
+_HIGH_AROUSAL_SELF_REPORT = re.compile(
+    r"\b(?:i(?:'m| am)\s+|i\s+feel\s+)(?:very\s+)?(?:energetic|energized|full\s+of\s+energy)\b",
     re.I,
 )
 
@@ -98,6 +103,9 @@ class VerbalAssessment:
     sarcastic_candidate: bool = False
     explicit_self_report: bool = False
     ser_blocked: bool = False
+    denied_state: PossibleState | None = None
+    valence: float | None = None
+    arousal: float | None = None
 
 
 @dataclass
@@ -107,6 +115,46 @@ class AcousticAssessment:
     evidence: list[str] = field(default_factory=list)
     quality: str = "insufficient"
     flat_or_low_affect: bool = False
+    vocal_activation: VocalActivation = "unavailable"
+
+
+_EXPLICIT_SELF_REPORT = re.compile(
+    r"\b(?:i(?:'m| am)\s+(?:feeling\s+)?(?:really\s+)?(?:sad|upset|lonely|happy|angry|mad|frustrated|"
+    r"worried|scared|nervous|anxious|excited)|i\s+feel(?:ing)?\s+(?:really\s+)?"
+    r"(?:sad|upset|lonely|happy|angry|mad|frustrated|worried|scared|nervous|anxious|"
+    r"excited|low|down))\b|"
+    r"(?:मैं\s+(?:बहुत\s+)?(?:उदास|दुखी|खुश|गुस्सा|परेशान)\s+हूँ|"
+    r"मुझे\s+(?:डर|चिंता|घबराहट)\s+लग\s+रही)|"
+    r"\b(?:main\s+(?:bahut\s+)?(?:udaas|dukhi|khush|gussa|pareshan)\s+hoon|"
+    r"mujhe\s+(?:darr?|tension|ghabrahat)\s+lag)\b",
+    re.I,
+)
+_DENIED_STATE_PATTERNS: tuple[tuple[PossibleState, re.Pattern[str]], ...] = (
+    ("sadness", re.compile(r"\b(?:sad|upset|lonely|udaas|dukhi)\b|उदास|दुखी", re.I)),
+    ("happiness", re.compile(r"\b(?:happy|khush)\b|खुश", re.I)),
+    ("anger", re.compile(r"\b(?:angry|mad|gussa)\b|गुस्सा", re.I)),
+    ("frustration", re.compile(r"\b(?:frustrated|pareshan)\b|परेशान", re.I)),
+    ("nervousness", re.compile(r"\b(?:worried|nervous|scared|anxious)\b|डर|चिंता", re.I)),
+    ("excitement", re.compile(r"\bexcited\b|उत्साहित", re.I)),
+)
+
+
+def _valence_for_state(state: PossibleState) -> float | None:
+    return {
+        "sadness": -0.65,
+        "happiness": 0.65,
+        "anger": -0.55,
+        "frustration": -0.45,
+        "nervousness": -0.35,
+        "neutral": 0.0,
+    }.get(state)
+
+
+def _denied_state(text: str) -> PossibleState | None:
+    return next(
+        (state for state, pattern in _DENIED_STATE_PATTERNS if pattern.search(text)),
+        None,
+    )
 
 
 def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
@@ -117,12 +165,13 @@ def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
     for pat in _CORRECTION_PATTERNS:
         if pat.search(cleaned):
             return VerbalAssessment(
-                state="neutral",
+                state="uncertain",
                 confidence=0.60,
                 evidence=["Child explicitly clarified or corrected an earlier interpretation."],
                 corrected=True,
                 explicit_self_report=True,
                 ser_blocked=True,
+                denied_state=_denied_state(cleaned),
             )
 
     for pat in _REFUSAL_PATTERNS:
@@ -136,7 +185,7 @@ def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
 
     if _QUESTION_ABOUT_EMOTION.search(cleaned):
         return VerbalAssessment(
-            state="neutral",
+            state="uncertain",
             confidence=0.55,
             evidence=["Utterance is a general question about emotions rather than a personal state."],
             negated_or_past=True,
@@ -155,20 +204,35 @@ def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
     # Check for explicit negation of emotion words
     if re.search(rf"\b{_NEGATION_PREFIX}\s+(?:sad|happy|angry|frustrated|worried|nervous|scared|excited|udaas|pareshan)\b", cleaned, re.I):
         return VerbalAssessment(
-            state="neutral",
+            state="uncertain",
             confidence=0.50,
             evidence=["Emotion term appears in a negated phrase."],
             negated_or_past=True,
             explicit_self_report=True,
             ser_blocked=True,
+            denied_state=_denied_state(cleaned),
         )
 
     if _SELF_REPORT_NEUTRAL.search(cleaned):
+        arousal = 0.2 if _LOW_AROUSAL_SELF_REPORT.search(cleaned) else None
         return VerbalAssessment(
             state="neutral",
             confidence=0.58,
             evidence=["Child explicitly described their current state as okay."],
             explicit_self_report=True,
+            valence=0.0,
+            arousal=arousal,
+        )
+
+    if _LOW_AROUSAL_SELF_REPORT.search(cleaned) or _HIGH_AROUSAL_SELF_REPORT.search(cleaned):
+        return VerbalAssessment(
+            state="uncertain",
+            confidence=0.58,
+            evidence=["Child explicitly described their level of activation."],
+            explicit_self_report=True,
+            arousal=(
+                0.2 if _LOW_AROUSAL_SELF_REPORT.search(cleaned) else 0.8
+            ),
         )
 
     is_sarcastic_candidate = any(pat.search(cleaned) for pat in _SARCASTIC_POSITIVE_PATTERNS)
@@ -176,22 +240,15 @@ def evaluate_verbal(text: str, language: str = "en") -> VerbalAssessment:
     for state, patterns in _CUE_PATTERNS.items():
         for pat in patterns:
             if pat.search(cleaned):
+                explicit = bool(_EXPLICIT_SELF_REPORT.search(cleaned))
                 return VerbalAssessment(
                     state=state,
                     confidence=0.62,
                     evidence=[f"Verbal phrasing suggests possible {state} ({language})."],
                     sarcastic_candidate=is_sarcastic_candidate,
-                    explicit_self_report=True,
+                    explicit_self_report=explicit,
+                    valence=_valence_for_state(state) if explicit else None,
                 )
-
-    # Ordinary non-empty utterance with no emotional cue
-    if len(cleaned.split()) >= 3:
-        return VerbalAssessment(
-            state="neutral",
-            confidence=0.52,
-            evidence=["Ordinary conversational statement with no explicit emotional cue."],
-            sarcastic_candidate=is_sarcastic_candidate,
-        )
 
     return VerbalAssessment(state="uncertain", confidence=0.25, sarcastic_candidate=is_sarcastic_candidate)
 
@@ -213,6 +270,8 @@ def evaluate_acoustic(
         )
 
     notes: list[str] = []
+    activation_directions: list[str] = []
+    activation_feature_count = 0
     is_silent = obs.speech_duration_ms <= 0.0
     if is_silent:
         notes.append("Audio segment contained no detected speech.")
@@ -250,9 +309,11 @@ def evaluate_acoustic(
             and baseline_energy is not None
             and baseline_energy > 1e-6
         ):
+            activation_feature_count += 1
             delta = (current_energy - baseline_energy) / baseline_energy
             if abs(delta) >= cfg.energy_delta_ratio:
                 direction = "higher" if delta > 0 else "lower"
+                activation_directions.append(direction)
                 notes.append(f"Speaking energy was {direction} than {baseline_description}.")
                 if delta <= -cfg.energy_delta_ratio:
                     flat_or_low_affect = True
@@ -273,9 +334,11 @@ def evaluate_acoustic(
             and baseline.speaking_rate_wpm is not None
             and baseline.speaking_rate_wpm > 0
         ):
+            activation_feature_count += 1
             r_delta = (obs.speaking_rate_wpm - baseline.speaking_rate_wpm) / baseline.speaking_rate_wpm
             if abs(r_delta) >= cfg.speech_rate_delta_ratio:
                 direction = "faster" if r_delta > 0 else "slower"
+                activation_directions.append("higher" if r_delta > 0 else "lower")
                 notes.append(f"Speaking rate was {direction} than {baseline_description}.")
 
         if (
@@ -289,12 +352,24 @@ def evaluate_acoustic(
     if not notes:
         notes.append(f"Acoustic observation available (quality: {obs.analysis_quality}).")
 
+    if "higher" in activation_directions and "lower" in activation_directions:
+        vocal_activation: VocalActivation = "mixed"
+    elif "higher" in activation_directions:
+        vocal_activation = "higher_than_baseline"
+    elif "lower" in activation_directions:
+        vocal_activation = "lower_than_baseline"
+    elif activation_feature_count:
+        vocal_activation = "typical"
+    else:
+        vocal_activation = "unavailable"
+
     return AcousticAssessment(
         available=True,
         is_silent=False,
         evidence=notes[: cfg.max_evidence_items],
         quality=obs.analysis_quality,
         flat_or_low_affect=flat_or_low_affect,
+        vocal_activation=vocal_activation,
     )
 
 
@@ -342,151 +417,15 @@ def fuse_evidence(
     cfg: EmotionConfig,
     ser: SERAssessment | None = None,
 ) -> EmotionCueObservation:
-    """Conservatively fuse verbal, acoustic, contextual, and optional model evidence."""
-    ser = ser or SERAssessment()
-    conflicts: list[str] = []
-    contextual_notes: list[str] = []
-    if recent_turns:
-        contextual_notes.append(f"Used {len(recent_turns)} recent session turn(s) for continuity.")
+    """Compatibility entry point for the source-aware fusion component."""
+    from apps.agent.emotion.multimodal_fusion import MultimodalEmotionFusion
 
-    # 1. Explicit child correction always takes precedence.
-    if verbal.corrected or (gemini is not None and gemini.child_corrected_earlier_cue):
-        return EmotionCueObservation(
-            possible_state="neutral",
-            confidence=0.60,
-            evidence_strength="moderate",
-            evidence=EvidenceBundle(
-                verbal=verbal.evidence or ["Child corrected an earlier interpretation."],
-                acoustic=acoustic.evidence,
-                contextual=contextual_notes,
-            ),
-            conflicting_evidence=[],
-            uncertainty="low",
-            requires_clarification=False,
-            analysis_quality="usable",
-            language=language,
-        )
-
-    state: PossibleState = verbal.state
-    confidence = verbal.confidence
-    verbal_notes = list(verbal.evidence)
-    requires_clarification = state not in ("neutral",)
-    ser_notes = list(ser.evidence)
-
-    # 2. Incorporate optional Gemini interpretation with deterministic safety/negation guards.
-    if gemini is not None:
-        if gemini.is_negated_or_past and not verbal.negated_or_past:
-            conflicts.append("Model flagged negation or past-tense context.")
-            state = "uncertain"
-            confidence = min(confidence, 0.35)
-        elif verbal.negated_or_past and gemini.possible_state not in ("neutral", "uncertain"):
-            conflicts.append("Negation or past-tense phrasing conflicts with emotional label.")
-            state = "uncertain"
-            confidence = 0.30
-        elif gemini.possible_state == "uncertain" and state == "neutral":
-            # Respect model uncertainty (e.g. sarcasm/ambiguity) over default neutral fallback
-            state = "uncertain"
-            confidence = min(confidence, gemini.confidence)
-            if gemini.verbal_evidence:
-                verbal_notes = list(gemini.verbal_evidence)
-        elif gemini.possible_state != "uncertain":
-            if state in ("uncertain", "neutral") and gemini.confidence >= 0.45:
-                state = gemini.possible_state
-                confidence = min(cfg.max_confidence, gemini.confidence)
-                verbal_notes = list(gemini.verbal_evidence) or verbal_notes
-                contextual_notes = list(gemini.contextual_evidence) or contextual_notes
-            elif state == gemini.possible_state:
-                confidence = min(cfg.max_confidence, max(confidence, gemini.confidence))
-                if gemini.verbal_evidence:
-                    verbal_notes = list(gemini.verbal_evidence)
-            else:
-                conflicts.append(
-                    f"Heuristic ({state}) and conversational model ({gemini.possible_state}) differed."
-                )
-                confidence = min(confidence, 0.38)
-                state = "uncertain"
-
-    # SER can support an explicit statement, but cannot contradict or overrule it.
-    if ser.available and ser.state is not None:
-        if verbal.explicit_self_report:
-            if ser.state != verbal.state:
-                conflicts.append(
-                    "SER differed from the child's explicit statement; the verbal statement was kept."
-                )
-                confidence = max(
-                    cfg.uncertain_threshold + 0.05,
-                    confidence - cfg.ser_conflict_penalty,
-                )
-        elif state in ("uncertain", "neutral") and verbal.state in ("uncertain", "neutral"):
-            state = ser.state
-            confidence = min(
-                cfg.ser_state_confidence_cap,
-                ser.confidence * cfg.ser_reliability_weight,
-            )
-            requires_clarification = state != "neutral" or verbal.state == "uncertain"
-        elif ser.state != state:
-            conflicts.append("SER and conversational evidence differed; the result was made uncertain.")
-            state = "uncertain"
-            confidence = min(confidence, cfg.ser_state_confidence_cap)
-            requires_clarification = True
-
-    # 3. Check acoustic consistency and sarcasm/self-mockery cues.
-    possible_sarcasm = bool(gemini is not None and gemini.possible_sarcasm) or (
-        verbal.sarcastic_candidate and acoustic.flat_or_low_affect
-    )
-    if possible_sarcasm:
-        conflicts.append("Verbal phrasing and delivery/context suggest possible sarcasm or self-mockery.")
-        if state in ("excitement", "neutral"):
-            state = "uncertain"
-            confidence = min(confidence, 0.38)
-            requires_clarification = True
-
-    if acoustic.available and acoustic.is_silent and state in ("excitement", "frustration", "sadness", "nervousness"):
-        conflicts.append("Verbal cue present but audio segment had no detected speech.")
-        confidence = min(confidence, 0.38)
-        state = "uncertain"
-
-    if not acoustic.available and state not in ("neutral", "uncertain"):
-        # Slightly more conservative when acoustic data is unavailable.
-        confidence = min(confidence, 0.68)
-
-    confidence = min(cfg.max_confidence, max(0.0, confidence))
-
-    if confidence < cfg.uncertain_threshold and state != "neutral":
-        state = "uncertain"
-        requires_clarification = True
-
-    if state == "uncertain":
-        strength: EvidenceStrength = "weak" if (verbal_notes or acoustic.evidence) else "none"
-        uncertainty: UncertaintyLevel = "high"
-        quality: EmotionAnalysisQuality = "limited" if (verbal_notes or acoustic.available) else "insufficient"
-        requires_clarification = True
-    else:
-        if confidence >= cfg.strong_strength_threshold and acoustic.available and not conflicts:
-            strength = "strong"
-            uncertainty = "low"
-        elif confidence >= cfg.moderate_strength_threshold:
-            strength = "moderate"
-            uncertainty = "moderate"
-        else:
-            strength = "weak"
-            uncertainty = "high"
-        quality = "usable"
-
-    return EmotionCueObservation(
-        possible_state=state,
-        possible_sarcasm=possible_sarcasm,
-        confidence=round(confidence, 3),
-        evidence_strength=strength,
-        evidence=EvidenceBundle(
-            verbal=verbal_notes[: cfg.max_evidence_items],
-            acoustic=acoustic.evidence[: cfg.max_evidence_items],
-            ser=ser_notes[: cfg.max_evidence_items],
-            contextual=contextual_notes[: cfg.max_evidence_items],
-        ),
-        conflicting_evidence=conflicts[: cfg.max_evidence_items],
-        uncertainty=uncertainty,
-        requires_clarification=requires_clarification,
-        analysis_quality=quality,
+    return MultimodalEmotionFusion().fuse(
+        verbal=verbal,
+        acoustic=acoustic,
+        recent_turns=recent_turns,
+        gemini=gemini,
         language=language,
+        config=cfg,
+        ser=ser,
     )

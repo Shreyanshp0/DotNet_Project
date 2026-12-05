@@ -38,6 +38,16 @@ def _prediction(emotion: str = "anger", confidence: float = 0.9) -> SERPredictio
     )
 
 
+def _good_acoustic() -> AcousticObservation:
+    return AcousticObservation(
+        duration_ms=2200.0,
+        speech_duration_ms=1900.0,
+        rms_energy_mean=0.04,
+        pitch_std_hz=18.0,
+        analysis_quality="good",
+    )
+
+
 def test_ser_prediction_validates_probability_shape():
     assert _prediction().emotion == "anger"
     with pytest.raises(ValidationError):
@@ -163,20 +173,22 @@ async def test_ser_is_tentative_and_cannot_override_child_self_report():
         EmotionAnalysisInput(
             session_id="s1",
             transcript=TranscriptInput(text="Hmm.", language="en"),
+            acoustic_observations=_good_acoustic(),
             ser_prediction=_prediction(),
         )
     )
-    assert tentative.possible_state == "anger"
+    assert tentative.possible_state == "uncertain"
     assert tentative.confidence <= 0.45
     assert tentative.evidence_strength == "weak"
     assert tentative.uncertainty == "high"
-    assert tentative.requires_clarification
+    assert tentative.interpretation_status == "insufficient"
     assert tentative.evidence.ser
 
     self_report = await engine.evaluate(
         EmotionAnalysisInput(
             session_id="s1",
             transcript=TranscriptInput(text="I feel happy today.", language="en"),
+            acoustic_observations=_good_acoustic(),
             ser_prediction=_prediction(),
         )
     )
@@ -188,6 +200,7 @@ async def test_ser_is_tentative_and_cannot_override_child_self_report():
         EmotionAnalysisInput(
             session_id="s1",
             transcript=TranscriptInput(text="I am sad.", language="en"),
+            acoustic_observations=_good_acoustic(),
             ser_prediction=_prediction(),
         )
     )
@@ -201,16 +214,19 @@ async def test_ser_does_not_override_corrections_or_non_english_turns():
         EmotionAnalysisInput(
             session_id="s1",
             transcript=TranscriptInput(text="No, I am not angry.", language="en"),
+            acoustic_observations=_good_acoustic(),
             ser_prediction=_prediction(),
         )
     )
-    assert correction.possible_state == "neutral"
+    assert correction.possible_state == "uncertain"
+    assert correction.child_correction is True
     assert correction.evidence.ser == []
 
     non_english = await engine.evaluate(
         EmotionAnalysisInput(
             session_id="s1",
             transcript=TranscriptInput(text="Hmm.", language="hindi"),
+            acoustic_observations=_good_acoustic(),
             ser_prediction=_prediction(),
         )
     )
@@ -222,13 +238,18 @@ async def test_ser_conflict_with_gemini_reduces_certainty():
     async def interpret(_text):
         from apps.agent.emotion.emotion_models import GeminiEmotionInterpretation
 
-        return GeminiEmotionInterpretation(possible_state="sadness", confidence=0.8)
+        return GeminiEmotionInterpretation(
+            possible_state="sadness",
+            confidence=0.8,
+            verbal_evidence=["The child described a difficult day."],
+        )
 
     engine = EmotionIntelligenceEngine(analyze=interpret)
     cue = await engine.evaluate(
         EmotionAnalysisInput(
             session_id="s1",
             transcript=TranscriptInput(text="I had a tough day.", language="en"),
+            acoustic_observations=_good_acoustic(),
             ser_prediction=_prediction("anger", 0.9),
         )
     )

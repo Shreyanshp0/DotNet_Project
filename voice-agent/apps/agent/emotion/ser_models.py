@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SEREmotion = Literal["neutral", "happiness", "anger", "sadness"]
 SERQuality = Literal["good", "partial", "insufficient"]
@@ -22,6 +22,8 @@ SERUnavailableReason = Literal[
 
 
 class SERPrediction(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
     emotion: SEREmotion | None = None
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     probabilities: dict[SEREmotion, float] = Field(default_factory=dict)

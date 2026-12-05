@@ -94,6 +94,7 @@ async def test_intelligence_expiry_correction_and_activity_continuity():
     intel.submit(VoiceTurn("t2", "No, I'm not frustrated, actually I'm fine.", ""))
     await asyncio.sleep(0.05)
     assert intel.get_active_emotion_cue() is None
+    assert not intel.emotion_history
     assert "Tone note:" not in intel.guidance()
 
     # Simulate expiry counter
@@ -141,6 +142,21 @@ async def test_idempotency_and_empty_turn_skip():
     await asyncio.sleep(0.05)
     await intel.close(timeout=1.0)
     assert intel.telemetry.emotion_processed == 1
+
+
+async def test_turn_analysis_queue_is_bounded():
+    intel = MindCareVoiceIntelligence(
+        analyze=None,
+        api_client=None,
+        session_id="bounded-queue",
+        mode="child_buddy",
+    )
+    for index in range(40):
+        intel.submit(VoiceTurn(f"turn-{index}", "Hello there.", ""))
+
+    assert intel._queue.maxsize == 32
+    assert intel._queue.qsize() == 32
+    await intel.close(timeout=0.01)
 
 
 async def test_reconnection_clears_stale_audio_buffer():

@@ -1,6 +1,11 @@
-# MindCare Voice Buddy — V3.2: Emotion Intelligence Engine
+# MindCare Voice Buddy — V3.2: Emotion Intelligence Foundation
 
 > **Scope & Safety Notice:** V3.2 is a **tentative conversational cue engine**, NOT a clinically validated emotion-recognition system, diagnostic tool, or psychological profiler. Its output is internal to the active `child_buddy` voice session and is never used to diagnose or notify parents.
+
+Phase 3 extends this foundation with source-typed evidence, dedicated multimodal
+fusion, valence/arousal dimensions, and safer response adaptation. See
+[V3_3_MULTIMODAL_EMOTION_INTELLIGENCE.md](V3_3_MULTIMODAL_EMOTION_INTELLIGENCE.md)
+for the current combined design.
 
 ---
 
@@ -16,16 +21,17 @@ V3.1 (`apps/agent/emotion/acoustic_*.py`) was verified prior to V3.2 implementat
 ## 2. Architecture and Integration Point
 
 ```text
-VoiceTurn + turn-matched acoustic observation + optional SER prediction + recent_turns (max 4)
+VoiceTurn + transcript + turn-matched acoustic observation + optional SER + recent_turns (max 4)
         │
         ▼ (inside MindCareVoiceIntelligence._process, child_buddy only)
 EmotionIntelligenceEngine
   ├─ prepare_context()        -> session-isolated recent turns
   ├─ evaluate_verbal()        -> negation, past-tense, questions, corrections, multilingual cues
   ├─ evaluate_acoustic()      -> supporting observations + baseline-relative deltas
-  ├─ _call_provider()         -> optional structured Gemini call (2.5 s timeout, local fallback)
-  ├─ evaluate_ser()           -> optional English-only local SER evidence
-  └─ fuse_evidence()          -> conservative fusion -> EmotionCueObservation (transient only)
+  ├─ evaluate_ser()           -> optional English-only local SER evidence (good audio only)
+  ├─ _call_provider()         -> compact structured Gemini context (2.5 s timeout, no raw audio)
+  ├─ MultimodalEmotionFusion  -> source-aware gates, explicit-report priority, conflict/abstention
+  └─ valence_arousal          -> optional illustrative dimensions + separate vocal activation
 ```
 
 - **Integration Point**: `MindCareVoiceIntelligence._process` (`apps/agent/mindcare_intelligence.py`) invokes `EmotionIntelligenceEngine.evaluate` asynchronously after turn finalization, exclusively when `mode == "child_buddy"`.
@@ -42,6 +48,9 @@ EmotionIntelligenceEngine
   - `evidence_strength`: `"none" | "weak" | "moderate" | "strong"`
   - `evidence`: `EvidenceBundle(verbal, acoustic, ser, contextual)`
   - `conflicting_evidence`: `list[str]`
+  - `evidence_sources`: transient source/status/quality/turn/timestamp records; confidence is optional and source-specific
+  - `source_conflicts`, `interpretation_status`, `uncertainty_reasons`
+  - `self_report_present`, `child_correction`, optional `valence_arousal`
   - `uncertainty`: `"low" | "moderate" | "high"`
   - `requires_clarification`: `bool`
   - `analysis_quality`: `"usable" | "limited" | "insufficient"`
@@ -52,7 +61,7 @@ EmotionIntelligenceEngine
 ## 4. Verbal Evidence Analysis
 
 `evaluate_verbal` (`emotion_evidence.py`) checks:
-1. **Explicit child corrections** (e.g., `"No, I'm not frustrated, actually I'm fine"`, `"नहीं मैं ठीक हूँ"`) -> immediately returns `neutral` with `requires_clarification=False`.
+1. **Explicit child corrections** (e.g., `"No, I'm not frustrated, actually I'm fine"`, `"नहीं मैं ठीक हूँ"`) -> clear the earlier cue and return `uncertain` with `requires_clarification=False`.
 2. **Refusal to talk** (e.g., `"I don't want to talk"`) -> returns `uncertain` with `requires_clarification=False`.
 3. **Questions about emotions** & **past-tense distancing** without present anchors -> prevents false positives from stories or curiosity.
 4. **Negation** (English, Hindi, Hinglish) -> prevents `"I'm not sad"` from triggering `sadness`.
@@ -80,18 +89,44 @@ EmotionIntelligenceEngine
 
 ## 7. Evidence Fusion Approach
 
-`fuse_evidence` combines deterministic linguistic guards, optional structured Gemini output (`GeminiEmotionInterpretation`, `extra="forbid"`), acoustic observations, optional local SER, and session context:
-- Child corrections take precedence over all other signals.
-- Negation/past-tense guards override conflicting model labels and downgrade to `uncertain`.
-- Model/heuristic disagreement or silent-audio conflicts populate `conflicting_evidence`, cap confidence, set `uncertainty="high"`, and return `uncertain`.
-- SER cannot override an explicit child statement. Agreement adds evidence without increasing confidence; disagreement lowers confidence or returns `uncertain`. An SER-only state is capped at `0.45` confidence and requires clarification.
+`MultimodalEmotionFusion` consumes independent source records; it does not average
+their confidence values:
+- A current explicit child report determines the reported feeling. Conflicting
+  SER/Gemini cues remain recorded as conflicts and do not replace the report.
+- A child correction invalidates the earlier inference and produces an uncertain,
+  non-clarifying result so the rejected cue is not repeated.
+- Acoustic measurements remain descriptive. Baseline-relative vocal activation is
+  kept separate from emotional arousal; volume, pitch, and pauses do not map directly
+  to discrete emotion labels.
+- SER is eligible only with good-quality audio and supported English. It can support
+  or conflict with other evidence, but an SER-only result is `uncertain`/`insufficient`
+  rather than an emotional label.
+- Gemini receives a bounded transcript, recent context, source summaries, and
+  preliminary conflicts; raw audio is never sent. Its contextual result cannot
+  override a clear current statement or correction.
+- Missing observations remain unavailable. Ordinary text without an emotional cue is
+  not converted into `neutral`; the engine may abstain.
+- Conflicting inferred signals reduce certainty or trigger abstention. Source
+  precedence is heuristic, not a validated reliability weighting scheme.
+
+The backward-compatible `fuse_evidence` function delegates to the dedicated fusion
+component for any existing internal callers.
 
 ---
 
 ## 8. Uncertainty Rules
 
-- Confidence is capped at `max_confidence = 0.85` (and `0.68` when acoustic data is missing).
-- Any non-neutral cue with `confidence < 0.40` is downgraded to `possible_state="uncertain"`, `uncertainty="high"`, `requires_clarification=True`.
+- `confidence` remains a bounded heuristic/model score, not a calibrated probability.
+- Output status distinguishes `supported`, `tentative`, `conflicting`,
+  `insufficient`, and `uncertain`.
+- Missing sources do not count as neutral or corroborating evidence. It is valid to
+  return no emotional inference.
+- Valence is an illustrative coordinate in `[-1, 1]`; arousal is an illustrative
+  coordinate in `[0, 1]`. Both are optional and have explicit evidence-basis fields.
+  Unsupported dimensions remain `None`; excitement does not imply positive valence,
+  and distress does not imply high arousal.
+- Acoustic `vocal_activation` is a relative delivery description, not emotional
+  arousal. Neither dimension is clinically validated or calibrated.
 
 ---
 
@@ -107,7 +142,7 @@ EmotionIntelligenceEngine
 ## 10. Privacy and Safety Boundaries
 
 - **Authoritative safety**: `safety.py` runs independently in `MindCareAssistant.llm_node` and `evaluate_capability`; emotion cues never suppress or alter `IMMEDIATE_DANGER` or `CONCERNING` handling.
-- **No raw audio to Gemini**: The emotion provider receives text, bounded recent turns, and selected numeric acoustic summary fields. Raw audio, child identity and stored baseline summaries are not sent.
+- **No raw audio to Gemini**: The emotion provider receives text, bounded recent turns, structured verbal evidence, eligible SER summary, selected acoustic summary fields, and conflicts. Raw audio, child identity, and stored baseline summaries are not sent.
 - **Local optional SER**: Good-quality bounded audio may be processed by the pinned Transformers model in a background thread. Inference audio is not uploaded; enabling SER downloads model files from Hugging Face. SER is disabled by default and is not constructed in Parent Buddy mode.
 - **Transient-only cues**: Emotion cues are not persisted to the ASP.NET database. A guarded cue may inform `guidance()` inside the active child session; raw acoustic snapshots are not added to response-generation guidance and nothing is exposed to `parent_buddy` (`emotion_engine=None` in `parent_buddy`).
 - **Baseline lifecycle**: Session baselines expire after 1 hour and are cleared on session close. Personalized summaries are held in process memory for at most 30 days and can be reset independently. The manager is capped at 500 tracks per scope and 15 observations per track; worker restarts and separate worker processes do not share these baselines.
@@ -130,14 +165,14 @@ EmotionIntelligenceEngine
 - Missing/partial/silent/conflicting acoustic observations, multi-observation personalized and session baselines, baseline-relative deviations, missing pitch, and explicit correction precedence.
 - English, Hindi, Hinglish, and ambiguous inputs.
 - Provider invalid schema, timeout, rate limit, NaN confidence, session isolation, concurrent sessions, cancellation, safety & `parent_buddy` isolation.
-- The full voice-agent suite passes with `220 passed`; focused SER cases cover local-model schema, default-off configuration, quality/language gates, timeout/failure handling, child corrections, and conflict caps.
+- The full voice-agent suite currently passes with `239 passed`; focused SER and multimodal cases cover local-model schema, default-off configuration, quality/language gates, timeout/failure handling, child corrections, source conflicts, and confidence caps.
 
 ---
 
 ## 13. Known Limitations
 
 - `confidence` is an internal heuristic / model score, **not** a calibrated probability.
-- Without live Gemini access (e.g., offline fallback), subtle sarcasm or novel Hinglish idioms default to `neutral` or `uncertain`.
+- Without live Gemini access (e.g., offline fallback), subtle sarcasm or novel Hinglish idioms default to `uncertain`.
 - The optional English SER model was trained/evaluated on acted adult IEMOCAP speech. It is not validated for children, Hindi/Hinglish, or felt emotion; its dataset terms require separate legal review despite Apache-2.0 metadata on the model card.
 - Personalized baselines are volatile process-local summaries, not durable records; restart or worker-replica changes reset or isolate them.
 
@@ -145,7 +180,7 @@ EmotionIntelligenceEngine
 
 ## 14. Response Guidance
 
-`MindCareVoiceIntelligence.latest_emotion_cue` is consumed by `MindCareAssistant.prepare_turn` through `mindcare_prompts.turn_context` and `response_adapter.py`. Guidance remains tentative and child-safe; `safety.py` remains authoritative.
+`MindCareVoiceIntelligence.latest_emotion_cue` is consumed by `MindCareAssistant.prepare_turn` through `mindcare_prompts.turn_context` and `response_adapter.py`. Tone guidance does not include internal labels or confidence values. Current child words suppress stale-cue guidance; corrections are accepted without reintroducing the rejected feeling. `safety.py` remains authoritative.
 
 ---
 

@@ -136,7 +136,7 @@ def test_hinglish_idioms_mood_arc_and_age_pacing() -> None:
         possible_state="sadness", confidence=0.65, analysis_quality="usable", session_id="s1"
     )
     guidance = adapt_response_guidance(None, session_id="s1", emotion_history=[past_sad])
-    assert "tough moment" in guidance.lower()
+    assert "unhurried" in guidance.lower()
 
     # Age-adapted phrasing
     young = mindcare_prompts.turn_context("child_buddy", Language.ENGLISH, None, age=8)
@@ -356,10 +356,11 @@ async def test_child_daily_insights_nav_demo_followup_and_tone_guidance() -> Non
     assert r_save.approval_request is not None
     assert r_save.approval_request.capability_id == "journal.submit"
 
-    # 4. MindCareVoiceIntelligence.guidance() includes observed voice/tone cue
+    # 4. Private tone guidance never exposes model labels or confidence values
     intel = MindCareVoiceIntelligence(analyze=None, api_client=None, session_id="vs-g", mode="child_buddy")
     intel.latest_emotion_cue = EmotionCueObservation(
         possible_state="uncertain", possible_sarcasm=True, confidence=0.38, analysis_quality="limited", session_id="vs-g"
     )
-    assert "observed voice/tone cue" in intel.guidance().lower()
-    assert "sarcasm" in intel.guidance().lower()
+    assert "positive phrasing" in intel.guidance().lower()
+    assert "confidence" not in intel.guidance().lower()
+    assert "uncertain" not in intel.guidance().lower()

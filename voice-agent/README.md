@@ -18,8 +18,9 @@ are in the repository's ASP.NET Core application.
 - Keeps turn analysis in background workers so it does not block speech generation.
 - Uses deterministic safety checks and role-scoped context. Parent Buddy does not use
   the child emotion engine.
-- Optionally extracts bounded acoustic summaries for Child Buddy. An optional local
-  speech-emotion model is described below; it is disabled by default.
+- For Child Buddy, combines bounded acoustic descriptions, optional local SER, verbal
+  evidence, recent conversation context, and optional Gemini contextual interpretation.
+  Emotion outputs remain transient; SER is disabled by default.
 
 ```mermaid
 flowchart LR
@@ -31,15 +32,23 @@ flowchart LR
     W -. "authorized context / memory adapter" .-> NET["ASP.NET Core MindCare API"]
     W -. "background, child mode only" .-> A["Bounded acoustic analysis"]
     A -. "optional, English only" .-> SER["Local Wav2Vec2 SER"]
-    A --> F["Conservative, transient cue fusion"]
-    SER --> F
+    STT -. "transcript + bounded context" .-> E["Independent evidence assessment"]
+    A --> E
+    SER --> E
+    E -. "structured evidence only; no raw audio" .-> GC["Gemini contextual interpretation"]
+    E --> F["Source-aware, transient fusion"]
+    GC --> F
+    F --> VA["Cue + optional valence/arousal"]
 ```
 
 The optional SER path reuses the bounded per-turn PCM queue. Audio is analyzed locally;
 raw audio is not sent to Gemini or to the model host. Only good-quality, sufficiently
-long English audio is eligible. A child correction or explicit statement takes
-precedence, disagreement reduces certainty, and SER alone is capped below moderate
-confidence. Cues remain transient and are not exposed to Parent Buddy.
+long English audio is eligible. Acoustic measurements describe delivery and do not
+become emotion labels. Explicit child reports and corrections take precedence;
+contradictory evidence lowers certainty or leads to abstention, and SER cannot determine
+an emotional interpretation by itself. Missing evidence is not treated as neutral.
+Valence/arousal coordinates are optional and illustrative, not calibrated measures.
+Cues remain transient and are not exposed to Parent Buddy.
 
 The ASP.NET voice endpoints consumed by `MindCareApiClient` are documented as a proposed
 contract and are not yet implemented in the .NET application. The client degrades
@@ -160,10 +169,11 @@ Settings are defined in `packages/core/config.py` and listed in `.env.example`:
 | `SER_MAX_AUDIO_DURATION_MS` | `8000` | Bound model input length |
 | `SER_MIN_CONFIDENCE` | `0.55` | Lower-confidence outputs are not used in fusion |
 
-The model's four labels map to neutral, happiness, anger, and sadness. Fusion keeps an
-explicit child statement/correction, downgrades conflicts, and caps an SER-only state
-at 0.45 confidence with clarification required. Model scores are not calibrated
-probabilities.
+The model's four labels map to neutral, happiness, anger, and sadness. Its score is
+un-calibrated supporting evidence only; an SER-only signal yields an uncertain or
+insufficient result, never a final emotion label. A child's explicit statement is
+preserved when models disagree, and a correction clears the earlier cue. See the
+multimodal architecture document for source handling and response adaptation.
 
 ### Local CPU smoke benchmark
 
@@ -179,6 +189,7 @@ signal does not validate emotion accuracy, and the numbers are not a production 
 - [Voice integration and current API status](../docs/MINDCARE_VOICE_AGENT_PHASE_A.md)
 - [Acoustic analysis](docs/V3_1_ACOUSTIC_ANALYSIS.md)
 - [Emotion intelligence and SER fusion](docs/V3_2_EMOTION_INTELLIGENCE.md)
+- [Multimodal emotion intelligence (Phase 3)](docs/V3_3_MULTIMODAL_EMOTION_INTELLIGENCE.md)
 - [IEMOCAP release terms](https://sail.usc.edu/iemocap/iemocap_release.htm)
 - [IEMOCAP release-form license](https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf)
 - [RAVDESS dataset and licensing](https://zenodo.org/records/1188976)

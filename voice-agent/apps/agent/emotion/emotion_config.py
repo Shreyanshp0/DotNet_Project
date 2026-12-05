@@ -27,3 +27,6 @@ class EmotionConfig:
     ser_conflict_penalty: float = 0.08
     ser_state_confidence_cap: float = 0.45
     ser_reliability_weight: float = 0.45
+    gemini_min_confidence: float = 0.45
+    gemini_state_confidence_cap: float = 0.65
+    interpretation_conflict_penalty: float = 0.10

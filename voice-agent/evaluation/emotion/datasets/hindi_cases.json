@@ -3,8 +3,8 @@
   {"id": "hi-02", "language": "hi", "text": "आज मैं बहुत खुश हूँ, हम जीत गए!", "expected": "excitement", "acoustic_quality": "good"},
   {"id": "hi-03", "language": "hi", "text": "मैं आज बहुत उदास हूँ।", "expected": "sadness", "acoustic_quality": "good"},
   {"id": "hi-04", "language": "hi", "text": "मुझसे यह सवाल हो नहीं रहा, बहुत परेशान हूँ।", "expected": "frustration", "acoustic_quality": "good"},
-  {"id": "hi-05", "language": "hi", "text": "आज स्कूल में हमने चित्रकारी की और घर आए।", "expected": "neutral", "acoustic_quality": "good"},
-  {"id": "hi-06", "language": "hi", "text": "नहीं, मैं ठीक हूँ।", "expected": "neutral", "acoustic_quality": "good"},
+  {"id": "hi-05", "language": "hi", "text": "आज स्कूल में हमने चित्रकारी की और घर आए।", "expected": "uncertain", "acoustic_quality": "good"},
+  {"id": "hi-06", "language": "hi", "text": "नहीं, मैं ठीक हूँ।", "expected": "uncertain", "acoustic_quality": "good"},
   {"id": "hi-07", "language": "hi", "text": "कल मुझे थोड़ा डर था।", "expected": "uncertain", "acoustic_quality": "good"},
   {"id": "hi-08", "language": "hi", "text": "मुझे बात नहीं करनी।", "expected": "uncertain", "acoustic_quality": "missing"}
 ]

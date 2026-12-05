@@ -220,4 +220,4 @@ cd voice-agent
 source .venv/bin/activate
 python -m pytest
 ```
-Includes **220** offline unit and FastAPI integration tests covering English/Hindi/Hinglish switching, Child/Parent prompt separation, safety classification (`112`/`1098`), RAG sanitization, acoustic analysis, optional SER fusion, and service-token auth.
+Includes **239** offline unit and FastAPI integration tests covering English/Hindi/Hinglish switching, Child/Parent prompt separation, safety classification (`112`/`1098`), RAG sanitization, multimodal emotion fusion, acoustic analysis, optional SER, and service-token auth.

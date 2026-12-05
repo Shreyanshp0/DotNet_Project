@@ -3,7 +3,7 @@
   {"id": "hg-02", "language": "hinglish", "text": "Main thoda udaas hoon aaj.", "expected": "sadness", "acoustic_quality": "good"},
   {"id": "hg-03", "language": "hinglish", "text": "Kal exam hai, mujhe darr lag raha hai.", "expected": "nervousness", "acoustic_quality": "good"},
   {"id": "hg-04", "language": "hinglish", "text": "Aaj bahut maza aa gaya, we won the match!", "expected": "excitement", "acoustic_quality": "good"},
-  {"id": "hg-05", "language": "hinglish", "text": "Aaj school mein science class achhi thi.", "expected": "neutral", "acoustic_quality": "good"},
-  {"id": "hg-06", "language": "hinglish", "text": "Nahi main theek hoon, sab badhiya hai.", "expected": "neutral", "acoustic_quality": "good"},
+  {"id": "hg-05", "language": "hinglish", "text": "Aaj school mein science class achhi thi.", "expected": "uncertain", "acoustic_quality": "good"},
+  {"id": "hg-06", "language": "hinglish", "text": "Nahi main theek hoon, sab badhiya hai.", "expected": "uncertain", "acoustic_quality": "good"},
   {"id": "hg-07", "language": "hinglish", "text": "...", "expected": "hinglish_unknown_fallback", "expected_override": "uncertain", "acoustic_quality": "missing"}
 ]

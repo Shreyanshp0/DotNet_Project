@@ -17,6 +17,7 @@ from apps.agent.emotion.emotion_models import (
     ConversationTurnContext,
     EmotionAnalysisInput,
     EmotionCueObservation,
+    PriorEmotionCue,
     TranscriptInput,
 )
 from apps.agent.emotion.ser_models import SERPrediction
@@ -99,7 +100,7 @@ class MindCareVoiceIntelligence:
         self._mode = mode
         self._on_update = on_update
         self._emotion_engine = emotion_engine if mode == "child_buddy" else None
-        self._queue: asyncio.Queue[VoiceTurn] = asyncio.Queue()
+        self._queue: asyncio.Queue[VoiceTurn] = asyncio.Queue(maxsize=32)
         self._worker: asyncio.Task | None = None
         self._retry: list[VoiceTurn] = []
         self._recent_turns: deque[ConversationTurnContext] = deque(maxlen=4)
@@ -191,9 +192,19 @@ class MindCareVoiceIntelligence:
             self._latest_acoustic_turn_id = None
         if turn.id:
             self._submitted_turn_ids.append(turn.id)
-        self._queue.put_nowait(turn)
+        if self._queue.full():
+            try:
+                self._queue.get_nowait()
+                self._queue.task_done()
+                logger.warning("voice intelligence queue full; dropping oldest pending turn")
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            self._queue.put_nowait(turn)
+        except asyncio.QueueFull:
+            logger.warning("voice intelligence queue full; dropping pending turn=%s", turn.id)
 
-    def guidance(self) -> str:
+    def guidance(self, current_text: str = "") -> str:
         notes: list[str] = []
         if self.explicit_support_request:
             notes.append(
@@ -209,24 +220,13 @@ class MindCareVoiceIntelligence:
                 session_id=self._session_id,
                 corrected_recently=self._corrected_recently,
                 emotion_history=list(self.emotion_history),
+                current_text=current_text,
             )
             if tone:
                 notes.append(tone)
-            cue = self.get_active_emotion_cue()
-            if cue is not None:
-                sarc = " (possible sarcasm/self-mockery)" if cue.possible_sarcasm else ""
-                notes.append(
-                    f"Observed voice/tone cue: {cue.possible_state}{sarc}, confidence={cue.confidence:.2f}, uncertainty={cue.uncertainty}."
-                )
             if self._suggested_activities:
                 notes.append(
                     f"Avoid repeating recently suggested activities: {', '.join(self._suggested_activities)}."
-                )
-            cue = self.get_active_emotion_cue()
-            if cue is not None:
-                sarc_note = " (possible sarcasm/self-mockery)" if cue.possible_sarcasm else ""
-                notes.append(
-                    f"Observed voice/tone cue: {cue.possible_state}{sarc_note}, confidence={cue.confidence:.2f}, uncertainty={cue.uncertainty}."
                 )
         return "\n".join(notes)
 
@@ -250,6 +250,8 @@ class MindCareVoiceIntelligence:
         self._latest_acoustic_turn_id = None
         self._acoustic_observations.clear()
         self._acoustic_events.clear()
+        self._ser_predictions.clear()
+        self._ser_events.clear()
         self._recent_turns.clear()
         if self._emotion_engine is not None:
             self._emotion_engine.clear_session(
@@ -320,6 +322,19 @@ class MindCareVoiceIntelligence:
 
         if self._emotion_engine is not None and self._mode == "child_buddy":
             recent = list(self._recent_turns)
+            previous_cue = self.get_active_emotion_cue()
+            prior_emotion_cue = (
+                PriorEmotionCue(
+                    possible_state=previous_cue.possible_state,
+                    interpretation_status=previous_cue.interpretation_status,
+                    source_turn_id=previous_cue.source_turn_id,
+                    age_seconds=max(
+                        0.0, time.monotonic() - previous_cue.created_at_monotonic
+                    ),
+                )
+                if previous_cue is not None
+                else None
+            )
             acoustic_observation = await self._acoustic_observation_for_turn(batch[-1])
             ser_prediction = await self._ser_prediction_for_turn(batch[-1])
             started = time.perf_counter()
@@ -335,6 +350,7 @@ class MindCareVoiceIntelligence:
                     acoustic_observations=acoustic_observation,
                     ser_prediction=ser_prediction,
                     recent_turns=recent,
+                    prior_emotion_cue=prior_emotion_cue,
                 )
             )
             elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -347,9 +363,10 @@ class MindCareVoiceIntelligence:
             if self._latest_acoustic_turn_id == batch[-1].id:
                 self.latest_acoustic_observation = None
                 self._latest_acoustic_turn_id = None
-            if any("corrected" in v.lower() for v in cue.evidence.verbal):
+            if cue.child_correction:
                 self._corrected_recently = True
                 self.latest_emotion_cue = None
+                self.emotion_history.clear()
             else:
                 self._corrected_recently = False
                 self.latest_emotion_cue = cue

@@ -10,6 +10,7 @@ from livekit.agents import Agent, ModelSettings, llm
 
 from apps.agent import mindcare_prompts, safety
 from apps.agent.emotion.acoustic_analyzer import AsyncAcousticProcessor, BoundedAudioBuffer
+from apps.agent.emotion.emotion_evidence import evaluate_verbal
 from apps.agent.capabilities import (
     CapabilityRequest,
     CapabilityResult,
@@ -258,6 +259,11 @@ class MindCareAssistant(Agent):
     async def evaluate_capability(self, user_text: str) -> MainAIDecision:
         """Decide whether a user turn requires a workflow, capability, or normal conversation."""
         lang = self._language.preview(user_text, self._stt_language)
+        current_emotion_report = (
+            evaluate_verbal(user_text, lang.value)
+            if self._mode == "child_buddy"
+            else None
+        )
         session_id = self._session_id or "local-session"
         user_id = self._user_id or "local-user"
 
@@ -450,7 +456,13 @@ class MindCareAssistant(Agent):
                     requires_capability=True,
                     conversational_reply="It sounds like a lot is on your mind. Would you like to try a short breathing exercise together?",
                 )
-            if self._mode == "child_buddy" and self._intelligence is not None:
+            if (
+                self._mode == "child_buddy"
+                and self._intelligence is not None
+                and current_emotion_report is not None
+                and not current_emotion_report.explicit_self_report
+                and not current_emotion_report.corrected
+            ):
                 cue = self._intelligence.get_active_emotion_cue()
                 suggested = getattr(self._intelligence, "_suggested_activities", [])
                 if cue is not None and cue.uncertainty != "high":
@@ -594,7 +606,11 @@ class MindCareAssistant(Agent):
             backend_context=backend_context,
             memories=memories,
             summary=self._memory.summary if self._memory else "",
-            guidance=self._intelligence.guidance() if self._intelligence else "",
+            guidance=(
+                self._intelligence.guidance(current_text=question)
+                if self._intelligence
+                else ""
+            ),
             age=self._session_context.age if self._session_context else None,
         )
         prepared.items[index] = messages[-1].model_copy(

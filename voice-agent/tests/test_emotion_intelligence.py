@@ -55,7 +55,7 @@ def _good_acoustic(**overrides) -> AcousticObservation:
         ("I won the science quiz! So excited!", "excitement"),
         ("I tried so many times and I cannot do it!", "frustration"),
         ("I'm scared about tomorrow's exam.", "nervousness"),
-        ("We had lunch and then played cricket after school.", "neutral"),
+        ("We had lunch and then played cricket after school.", "uncertain"),
     ],
 )
 async def test_verbal_cues_english(text: str, expected: str):
@@ -80,7 +80,8 @@ async def test_negation_past_tense_questions_and_corrections():
             transcript=TranscriptInput(text="I am not sad at all.", language="en"),
         )
     )
-    assert neg.possible_state == "neutral"
+    assert neg.possible_state == "uncertain"
+    assert neg.self_report_present is True
 
     past = await engine.evaluate(
         EmotionAnalysisInput(
@@ -96,7 +97,7 @@ async def test_negation_past_tense_questions_and_corrections():
             transcript=TranscriptInput(text="Why do people feel sadness sometimes?", language="en"),
         )
     )
-    assert question.possible_state == "neutral"
+    assert question.possible_state == "uncertain"
 
     correction = await engine.evaluate(
         EmotionAnalysisInput(
@@ -104,7 +105,8 @@ async def test_negation_past_tense_questions_and_corrections():
             transcript=TranscriptInput(text="No, I'm not frustrated, actually I'm fine.", language="en"),
         )
     )
-    assert correction.possible_state == "neutral"
+    assert correction.possible_state == "uncertain"
+    assert correction.child_correction is True
     assert correction.requires_clarification is False
 
 
@@ -243,7 +245,8 @@ async def test_personalized_baseline_is_used_but_child_correction_wins():
             ),
         )
     )
-    assert result.possible_state == "neutral"
+    assert result.possible_state == "uncertain"
+    assert result.child_correction is True
     assert result.requires_clarification is False
     assert any("child's established baseline" in item for item in result.evidence.acoustic)
 
@@ -433,8 +436,9 @@ async def test_sarcastic_positive_utterance_with_flat_acoustics_and_guidance():
     assert cue.possible_sarcasm is True
     assert cue.possible_state == "uncertain"
     guidance = adapt_response_guidance(cue, session_id="sarc-1")
-    assert "sarcasm" in guidance.lower()
-    assert "gently check in" in guidance.lower()
+    assert "positive phrasing" in guidance.lower()
+    assert "possible_sarcasm" not in guidance.lower()
+    assert "confidence" not in guidance.lower()
 
 
 async def test_sarcastic_tone_flagged_by_gemini_interpretation():
@@ -455,4 +459,5 @@ async def test_sarcastic_tone_flagged_by_gemini_interpretation():
     )
     assert cue.possible_sarcasm is True
     guidance = adapt_response_guidance(cue, session_id="sarc-2")
-    assert "sarcasm" in guidance.lower()
+    assert "positive phrasing" in guidance.lower()
+    assert "frustration" not in guidance.lower()
