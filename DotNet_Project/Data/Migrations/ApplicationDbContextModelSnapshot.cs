@@ -443,6 +443,12 @@ namespace DotNet_Project.Data.Migrations
                     b.Property<DateOnly>("DateOfBirth")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("EmotionalMemoryChildAssentedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("EmotionalMemoryParentConsentedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Gender")
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
@@ -524,6 +530,74 @@ namespace DotNet_Project.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("DailyWellbeingReports");
+                });
+
+            modelBuilder.Entity("DotNet_Project.Models.EmotionalObservation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ChildProfileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("CorrectedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CorrectionStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceQuality")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceStrength")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceTurnId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Uncertainty")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("VoiceSessionId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("ChildProfileId", "CreatedAtUtc");
+
+                    b.HasIndex("VoiceSessionId", "SourceTurnId")
+                        .IsUnique();
+
+                    b.ToTable("EmotionalObservations");
                 });
 
             modelBuilder.Entity("DotNet_Project.Models.ExerciseSession", b =>
@@ -1511,6 +1585,25 @@ namespace DotNet_Project.Data.Migrations
                     b.Navigation("ChildProfile");
                 });
 
+            modelBuilder.Entity("DotNet_Project.Models.EmotionalObservation", b =>
+                {
+                    b.HasOne("DotNet_Project.Models.ChildProfile", "ChildProfile")
+                        .WithMany("EmotionalObservations")
+                        .HasForeignKey("ChildProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DotNet_Project.Models.VoiceSession", "VoiceSession")
+                        .WithMany("EmotionalObservations")
+                        .HasForeignKey("VoiceSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ChildProfile");
+
+                    b.Navigation("VoiceSession");
+                });
+
             modelBuilder.Entity("DotNet_Project.Models.ExerciseSession", b =>
                 {
                     b.HasOne("DotNet_Project.Models.ChildProfile", "ChildProfile")
@@ -1747,6 +1840,8 @@ namespace DotNet_Project.Data.Migrations
 
                     b.Navigation("DailyWellbeingReports");
 
+                    b.Navigation("EmotionalObservations");
+
                     b.Navigation("ExerciseSessions");
 
                     b.Navigation("JournalEntries");
@@ -1763,6 +1858,8 @@ namespace DotNet_Project.Data.Migrations
 
             modelBuilder.Entity("DotNet_Project.Models.VoiceSession", b =>
                 {
+                    b.Navigation("EmotionalObservations");
+
                     b.Navigation("Events");
                 });
 

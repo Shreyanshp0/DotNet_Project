@@ -19,6 +19,7 @@ public class VoiceController(
     UserManager<ApplicationUser> userManager,
     IVoiceSessionService sessionService,
     IVoiceContextService contextService,
+    IEmotionalMemoryService emotionalMemoryService,
     IVoiceConversationService conversationService,
     IAIMemoryService aiMemoryService,
     IOptions<LiveKitOptions> liveKitOptions,
@@ -167,6 +168,54 @@ public class VoiceController(
             ExpiresAt = saved.ExpiresAt,
             UpdatedAt = saved.UpdatedAt
         });
+    }
+
+    [HttpPost("emotional-observations")]
+    public async Task<IActionResult> PostEmotionalObservation(
+        [FromBody] VoiceEmotionObservationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var auth = await AuthorizeUserOrServiceAsync(validateAntiforgery: false);
+        if (auth.FailureResult is not null) return auth.FailureResult;
+        if (!auth.IsServiceCall) return Forbid();
+
+        var session = await sessionService.GetAuthorizedSessionAsync(
+            request.SessionId, auth.UserId, auth.IsServiceCall, cancellationToken);
+        if (session is null)
+        {
+            return NotFound(ApiErrorResponse.WithError("Voice session not found or access denied."));
+        }
+
+        try
+        {
+            var saved = await emotionalMemoryService.SaveVoiceObservationAsync(session, request, cancellationToken);
+            return Ok(new { persisted = saved });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ApiErrorResponse.WithError(ex.Message));
+        }
+    }
+
+    [HttpPost("emotional-observations/correction")]
+    public async Task<IActionResult> CorrectEmotionalObservation(
+        [FromBody] VoiceEmotionCorrectionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var auth = await AuthorizeUserOrServiceAsync(validateAntiforgery: false);
+        if (auth.FailureResult is not null) return auth.FailureResult;
+        if (!auth.IsServiceCall) return Forbid();
+
+        var session = await sessionService.GetAuthorizedSessionAsync(
+            request.SessionId, auth.UserId, auth.IsServiceCall, cancellationToken);
+        if (session is null)
+        {
+            return NotFound(ApiErrorResponse.WithError("Voice session not found or access denied."));
+        }
+
+        var corrected = await emotionalMemoryService.CorrectVoiceObservationAsync(
+            session, request.SourceTurnId, cancellationToken);
+        return Ok(new { corrected });
     }
 
     [HttpPost("messages")]

@@ -88,6 +88,28 @@
         </div>
 
         <div class="dashboard-card mt-4">
+            <span class="card-kicker">Child Buddy · optional memory</span>
+            <h3 class="mb-2">Emotional memory consent</h3>
+            <p class="text-muted">This enables a private Child Buddy timeline only after both you and your child agree. Parent Buddy does not receive this timeline. Voice observations contain no transcript or audio and are deleted after 30 days.</p>
+            <p class="small mb-3">Your consent: <strong>@(Model.EmotionalMemoryParentConsentedAtUtc.HasValue ? "Given" : "Not given")</strong> · Child assent: <strong>@(Model.EmotionalMemoryChildAssentedAtUtc.HasValue ? "Given" : "Not given")</strong></p>
+            <form asp-action="SetEmotionalMemoryConsent" method="post" class="d-inline">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="childId" value="@Model.Id" />
+                <input type="hidden" name="enabled" value="true" />
+                <button type="submit" class="btn btn-outline-primary btn-sm">Give consent</button>
+            </form>
+            @if (Model.EmotionalMemoryParentConsentedAtUtc.HasValue)
+            {
+                <form asp-action="SetEmotionalMemoryConsent" method="post" class="d-inline">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="childId" value="@Model.Id" />
+                    <input type="hidden" name="enabled" value="false" />
+                    <button type="submit" class="btn btn-outline-danger btn-sm">Withdraw consent</button>
+                </form>
+            }
+        </div>
+
+        <div class="dashboard-card mt-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
                 <div>
                     <span class="card-kicker">AI-Generated · Parent-Safe</span>

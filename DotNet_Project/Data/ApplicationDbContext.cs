@@ -28,6 +28,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<AIMemoryItem> AIMemoryItems => Set<AIMemoryItem>();
     public DbSet<VoiceSession> VoiceSessions => Set<VoiceSession>();
     public DbSet<VoiceSessionEvent> VoiceSessionEvents => Set<VoiceSessionEvent>();
+    public DbSet<EmotionalObservation> EmotionalObservations => Set<EmotionalObservation>();
     public DbSet<WorkflowInstance> WorkflowInstances => Set<WorkflowInstance>();
     public DbSet<WorkerActionExecution> WorkerActionExecutions => Set<WorkerActionExecution>();
     public DbSet<WorkerActionConfirmation> WorkerActionConfirmations => Set<WorkerActionConfirmation>();
@@ -231,6 +232,21 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.Property(x => x.Metadata).HasMaxLength(500);
             e.HasIndex(x => new { x.VoiceSessionId, x.OccurredAt });
             e.HasOne(x => x.VoiceSession).WithMany(s => s.Events).HasForeignKey(x => x.VoiceSessionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<EmotionalObservation>(e =>
+        {
+            e.Property(x => x.SourceTurnId).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Origin).HasMaxLength(24).IsRequired();
+            e.Property(x => x.State).HasMaxLength(40).IsRequired();
+            e.Property(x => x.EvidenceStrength).HasMaxLength(16).IsRequired();
+            e.Property(x => x.EvidenceQuality).HasMaxLength(16).IsRequired();
+            e.Property(x => x.Uncertainty).HasMaxLength(16).IsRequired();
+            e.Property(x => x.CorrectionStatus).HasMaxLength(16).IsRequired();
+            e.HasIndex(x => new { x.VoiceSessionId, x.SourceTurnId }).IsUnique();
+            e.HasIndex(x => new { x.ChildProfileId, x.CreatedAtUtc });
+            e.HasIndex(x => x.ExpiresAtUtc);
+            e.HasOne(x => x.ChildProfile).WithMany(x => x.EmotionalObservations).HasForeignKey(x => x.ChildProfileId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.VoiceSession).WithMany(x => x.EmotionalObservations).HasForeignKey(x => x.VoiceSessionId).OnDelete(DeleteBehavior.Cascade);
         });
         builder.Entity<WorkflowInstance>(e =>
         {

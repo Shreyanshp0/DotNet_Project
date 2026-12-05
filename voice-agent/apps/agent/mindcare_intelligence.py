@@ -367,11 +367,23 @@ class MindCareVoiceIntelligence:
                 self._corrected_recently = True
                 self.latest_emotion_cue = None
                 self.emotion_history.clear()
+                if (
+                    self._api is not None
+                    and previous_cue is not None
+                    and previous_cue.source_turn_id
+                ):
+                    try:
+                        await self._api.correct_emotional_observation(
+                            self._session_id, previous_cue.source_turn_id
+                        )
+                    except Exception as error:
+                        logger.warning("emotional observation correction failed: %s", type(error).__name__)
             else:
                 self._corrected_recently = False
                 self.latest_emotion_cue = cue
                 if cue.possible_sarcasm or cue.possible_state not in ("neutral", "uncertain"):
                     self.emotion_history.append(cue)
+                await self._persist_emotional_observation(cue)
 
             for turn in batch:
                 if turn.agent_said:
@@ -385,6 +397,49 @@ class MindCareVoiceIntelligence:
                         speaker="child", text=turn.text, session_id=self._session_id
                     )
                 )
+
+    async def _persist_emotional_observation(self, cue: EmotionCueObservation) -> None:
+        if (
+            self._api is None
+            or self._mode != "child_buddy"
+            or not cue.source_turn_id
+            or len(cue.source_turn_id) > 64
+            or cue.possible_state == "uncertain"
+            or cue.analysis_quality != "usable"
+            or cue.uncertainty == "high"
+            or cue.evidence_strength not in ("moderate", "strong")
+            or cue.conflicting_evidence
+        ):
+            return
+
+        if cue.self_report_present:
+            origin = "ExplicitSelfReport"
+        else:
+            grounded = any(
+                evidence.source in ("verbal", "gemini")
+                and evidence.status == "available"
+                and evidence.quality == "good"
+                for evidence in cue.evidence_sources
+            )
+            if cue.interpretation_status != "tentative" or not grounded:
+                return
+            origin = "Inferred"
+
+        try:
+            await self._api.persist_emotional_observation(
+                self._session_id,
+                cue.source_turn_id,
+                {
+                    "origin": origin,
+                    "state": cue.possible_state,
+                    "evidenceStrength": cue.evidence_strength,
+                    "evidenceQuality": "good",
+                    "analysisQuality": cue.analysis_quality,
+                    "uncertainty": cue.uncertainty,
+                },
+            )
+        except Exception as error:
+            logger.warning("emotional observation persistence failed: %s", type(error).__name__)
 
     async def _acoustic_observation_for_turn(
         self, turn: VoiceTurn

@@ -31,6 +31,7 @@ class MindCareSessionContext(BaseModel):
     child_first_name: str = Field(default="", max_length=60)
     age: int | None = Field(default=None, ge=0, le=25)
     formatted_context: str = Field(default="", max_length=2500)
+    emotional_memory_context: str = Field(default="", max_length=1200)
     memories: list[MindCareMemoryItem] = Field(default_factory=list, max_length=12)
     active_activities: list[str] = Field(default_factory=list, max_length=10)
     recent_conversation: list[dict] = Field(default_factory=list, max_length=15)
@@ -150,6 +151,7 @@ class MindCareApiClient:
             "child_first_name": data.get("child_first_name") or data.get("childFirstName") or "",
             "age": data.get("age"),
             "formatted_context": data.get("formatted_context") or data.get("formattedContext") or "",
+            "emotional_memory_context": data.get("emotional_memory_context") or data.get("emotionalMemoryContext") or "",
             "memories": data.get("memories") or [],
             "active_activities": data.get("active_activities") or data.get("activeActivities") or [],
             "recent_conversation": data.get("recent_conversation") or data.get("recentConversation") or [],
@@ -217,6 +219,27 @@ class MindCareApiClient:
             },
         )
         return res is not None
+
+    async def persist_emotional_observation(
+        self, session_id: str, source_turn_id: str, observation: dict[str, str]
+    ) -> bool:
+        body = {
+            "sessionId": session_id,
+            "sourceTurnId": source_turn_id,
+            **observation,
+        }
+        result = await self._request("POST", "/api/voice/emotional-observations", body)
+        return isinstance(result, dict) and result.get("persisted") is True
+
+    async def correct_emotional_observation(
+        self, session_id: str, source_turn_id: str
+    ) -> bool:
+        result = await self._request(
+            "POST",
+            "/api/voice/emotional-observations/correction",
+            {"sessionId": session_id, "sourceTurnId": source_turn_id},
+        )
+        return isinstance(result, dict) and result.get("corrected") is True
 
     async def search_knowledge(self, query: str, scope: str = "approved_global") -> list[dict]:
         data = await self._request(

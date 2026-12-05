@@ -88,10 +88,47 @@ public class VoiceContextResponse
     public string ChildFirstName { get; set; } = string.Empty;
     public int? Age { get; set; }
     public string FormattedContext { get; set; } = string.Empty;
+    public string EmotionalMemoryContext { get; set; } = string.Empty;
     public List<AIMemoryItemDto> Memories { get; set; } = new();
     public List<string> ActiveActivities { get; set; } = new();
     public List<VoiceLinkedChildDto> LinkedChildren { get; set; } = new();
     public List<ChatMessageDto> RecentConversation { get; set; } = new();
+}
+
+public class VoiceEmotionObservationRequest
+{
+    [Required, StringLength(64), RegularExpression(@"^[A-Za-z0-9._:-]+$")]
+    public string SessionId { get; set; } = string.Empty;
+
+    [Required, StringLength(64), RegularExpression(@"^[A-Za-z0-9._:-]+$")]
+    public string SourceTurnId { get; set; } = string.Empty;
+
+    [Required, StringLength(24)]
+    public string Origin { get; set; } = string.Empty;
+
+    [Required, StringLength(40)]
+    public string State { get; set; } = string.Empty;
+
+    [Required, StringLength(16)]
+    public string EvidenceStrength { get; set; } = string.Empty;
+
+    [Required, StringLength(16)]
+    public string EvidenceQuality { get; set; } = string.Empty;
+
+    [Required, StringLength(16)]
+    public string AnalysisQuality { get; set; } = string.Empty;
+
+    [Required, StringLength(16)]
+    public string Uncertainty { get; set; } = string.Empty;
+}
+
+public class VoiceEmotionCorrectionRequest
+{
+    [Required, StringLength(64)]
+    public string SessionId { get; set; } = string.Empty;
+
+    [Required, StringLength(64), RegularExpression(@"^[A-Za-z0-9._:-]+$")]
+    public string SourceTurnId { get; set; } = string.Empty;
 }
 
 public class VoiceMessageRequest

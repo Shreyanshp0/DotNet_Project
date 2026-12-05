@@ -1,0 +1,114 @@
+@model DotNet_Project.Services.EmotionalMemorySnapshot
+@{
+    ViewData["Title"] = "My emotional memory";
+    ViewData["PageClass"] = "dashboard-page";
+    var childAssented = ViewBag.ChildAssented as bool? == true;
+    var parentConsented = ViewBag.ParentConsented as bool? == true;
+}
+@section Styles {
+    <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
+}
+<div class="dashboard-wrap">
+    <div class="container">
+        <a asp-action="Index" class="back-link"><i class="bi bi-arrow-left"></i> Back to my space</a>
+        <div class="dashboard-top mt-3">
+            <div>
+                <span class="eyebrow">Optional · Child Buddy only</span>
+                <h1>My emotional memory</h1>
+                <p class="text-muted mb-0">A small, private collection of check-ins. It is not a diagnosis and may not show the whole picture.</p>
+            </div>
+        </div>
+
+        @if (TempData["EmotionalMemoryMessage"] is string message)
+        {
+            <div class="alert alert-info mt-3" role="status">@message</div>
+        }
+
+        <div class="dashboard-card mt-4">
+            <h2 class="h4">Your choice</h2>
+            <p class="text-muted">Memory turns on only when both you and your parent or guardian agree. Voice observations do not save audio or transcript and are deleted after 30 days. Your existing mood, journal, and assessment records keep their current settings.</p>
+            <p class="small">Your assent: <strong>@(childAssented ? "Given" : "Not given")</strong> · Parent/guardian consent: <strong>@(parentConsented ? "Given" : "Not given")</strong></p>
+            @if (!childAssented)
+            {
+                <form asp-action="SetEmotionalMemoryConsent" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="enabled" value="true" />
+                    <button type="submit" class="btn btn-primary">I agree to optional Child Buddy memory</button>
+                </form>
+            }
+            else
+            {
+                <form asp-action="SetEmotionalMemoryConsent" method="post">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="enabled" value="false" />
+                    <button type="submit" class="btn btn-outline-danger">Turn memory off and delete saved voice observations</button>
+                </form>
+            }
+        </div>
+
+        @if (!Model.IsEnabled)
+        {
+            <div class="dashboard-card mt-4">
+                <p class="mb-0">Your emotional memory is off. Your parent or guardian must also agree before this optional feature can be used.</p>
+            </div>
+        }
+        else
+        {
+            <div class="dashboard-card mt-4">
+                <span class="card-kicker">Daily and weekly reflection</span>
+                <p class="mb-2">@Model.DailySummary</p>
+                <p class="mb-0">@Model.WeeklySummary</p>
+            </div>
+
+            <div class="dashboard-card mt-4">
+                <span class="card-kicker">Recent timeline</span>
+                @if (Model.Items.Count == 0)
+                {
+                    <p class="text-muted mb-0">There are no entries in this time window. Missing entries are not interpreted.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead><tr><th>Date</th><th>Source</th><th>Entry</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var item in Model.Items)
+                                {
+                                    <tr>
+                                        <td>@item.ObservedDate.ToString("MMM dd, yyyy")</td>
+                                        <td>@item.SourceType</td>
+                                        <td>
+                                            @item.Value
+                                            @if (item.EvidenceType != "Explicit")
+                                            {
+                                                <span class="small text-muted d-block">@item.EvidenceType</span>
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (item.VoiceObservationId.HasValue)
+                                            {
+                                                <form asp-action="DeleteVoiceObservation" method="post">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="observationId" value="@item.VoiceObservationId.Value" />
+                                                    <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+                                                </form>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                @if (Model.HasMore)
+                {
+                    <a asp-action="EmotionalMemory" asp-route-page="@(Model.Page + 1)" class="btn btn-outline-secondary btn-sm">Older entries</a>
+                }
+                @if (Model.TruncatedAtLimit)
+                {
+                    <p class="small text-muted mt-3 mb-0">For a bounded view, only the most recent 1,000 timeline records are loaded.</p>
+                }
+            </div>
+        }
+    </div>
+</div>

@@ -1,6 +1,7 @@
 using DotNet_Project.Data;
 using DotNet_Project.DTOs;
 using DotNet_Project.Models;
+using DotNet_Project.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace DotNet_Project.Services.Voice;
@@ -30,7 +31,8 @@ public class VoiceContextService(
     IActionPlanService actionPlanService,
     IChatService chatService,
     IParentBuddyService parentBuddyService,
-    IParentGuidanceService? guidanceService = null) : IVoiceContextService
+    IParentGuidanceService? guidanceService = null,
+    IEmotionalMemoryService? emotionalMemoryService = null) : IVoiceContextService
 {
     public async Task<VoiceContextResponse?> BuildVoiceContextAsync(
         VoiceSession session,
@@ -51,7 +53,12 @@ public class VoiceContextService(
             var feedback = await actionPlanService.GetChildFeedbackSummaryAsync(session.ChildProfileId.Value, cancellationToken);
             var plans = await actionPlanService.GetChildActivePlansAsync(session.ChildProfileId.Value, cancellationToken);
             var history = await GetConversationHistoryAsync(session, convId, 10, cancellationToken);
-
+            EmotionalMemorySnapshot? emotionalMemory = null;
+            if (emotionalMemoryService is not null)
+            {
+                emotionalMemory = await emotionalMemoryService.GetSnapshotAsync(
+                    session.ChildProfileId.Value, days: 30, pageSize: 12, cancellationToken: cancellationToken);
+            }
             var formatted = contextFormatter.FormatChildContext(childCtx);
             var memBlock = contextFormatter.FormatMemoryAndFeedback(memories, feedback);
             if (!string.IsNullOrWhiteSpace(memBlock))
@@ -70,6 +77,9 @@ public class VoiceContextService(
                 ChildFirstName = childCtx.ChildFirstName,
                 Age = childCtx.Age,
                 FormattedContext = formatted,
+                EmotionalMemoryContext = emotionalMemory?.IsEnabled == true
+                    ? emotionalMemory.FormattedContext
+                    : string.Empty,
                 Memories = memories.Select(MapMemory).ToList(),
                 ActiveActivities = plans.SelectMany(p => p.Items).Select(i => i.Title).Take(8).ToList(),
                 RecentConversation = history

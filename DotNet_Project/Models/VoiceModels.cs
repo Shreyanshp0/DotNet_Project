@@ -21,6 +21,7 @@ public class VoiceSession
     public ApplicationUser User { get; set; } = null!;
     public ChildProfile? ChildProfile { get; set; }
     public List<VoiceSessionEvent> Events { get; set; } = new();
+    public ICollection<EmotionalObservation> EmotionalObservations { get; set; } = new List<EmotionalObservation>();
 }
 
 public class VoiceSessionEvent

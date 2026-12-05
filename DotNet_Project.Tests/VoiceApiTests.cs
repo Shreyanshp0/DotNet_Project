@@ -5,11 +5,14 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DotNet_Project.Configuration;
+using DotNet_Project.Data;
 using DotNet_Project.DTOs;
 using DotNet_Project.Models;
 using DotNet_Project.Services.Voice;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace DotNet_Project.Tests;
@@ -169,6 +172,46 @@ public class VoiceApiTests(TestWebApplicationFactory factory)
         Assert.Equal(VoiceModes.ChildBuddy, childVoiceCtx!.VoiceMode);
         Assert.Equal("Voice", childVoiceCtx.ChildFirstName);
 
+        var emotionRequest = new VoiceEmotionObservationRequest
+        {
+            SessionId = childSess.SessionId,
+            SourceTurnId = "emotion-turn-1",
+            Origin = EmotionalObservationTypes.Inferred,
+            State = "nervousness",
+            EvidenceStrength = "moderate",
+            EvidenceQuality = "good",
+            AnalysisQuality = "usable",
+            Uncertainty = "low"
+        };
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await childAClient.PostAsJsonAsync("/api/voice/emotional-observations", emotionRequest)).StatusCode);
+        var consentOffResponse = await pySvcClient.PostAsJsonAsync(
+            "/api/voice/emotional-observations", emotionRequest);
+        Assert.Equal(HttpStatusCode.OK, consentOffResponse.StatusCode);
+        Assert.False((await consentOffResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("persisted").GetBoolean());
+
+        using (var scope = appFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var profile = await db.ChildProfiles.SingleAsync(x => x.Id == childVoiceCtx.ChildProfileId);
+            profile.EmotionalMemoryChildAssentedAtUtc = DateTime.UtcNow;
+            profile.EmotionalMemoryParentConsentedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var consentOnResponse = await pySvcClient.PostAsJsonAsync(
+            "/api/voice/emotional-observations", emotionRequest);
+        Assert.True((await consentOnResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("persisted").GetBoolean());
+        var duplicateResponse = await pySvcClient.PostAsJsonAsync(
+            "/api/voice/emotional-observations", emotionRequest);
+        Assert.True((await duplicateResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("persisted").GetBoolean());
+
+        var childMemoryCtx = await pySvcClient.GetFromJsonAsync<VoiceContextResponse>(
+            $"/api/voice/context?sessionId={childSess.SessionId}");
+        Assert.NotNull(childMemoryCtx);
+        Assert.Contains("nervousness", childMemoryCtx!.EmotionalMemoryContext);
+        Assert.DoesNotContain("transcript", childMemoryCtx.EmotionalMemoryContext, StringComparison.OrdinalIgnoreCase);
+
         var msgRes = await pySvcClient.PostAsJsonAsync("/api/voice/messages", new VoiceMessageRequest
         {
             SessionId = childSess.SessionId,
@@ -222,6 +265,7 @@ public class VoiceApiTests(TestWebApplicationFactory factory)
         var parentVoiceCtx = await pySvcClient.GetFromJsonAsync<VoiceContextResponse>($"/api/voice/context?sessionId={parentSess!.SessionId}");
         Assert.NotNull(parentVoiceCtx);
         Assert.Equal(VoiceModes.ParentBuddy, parentVoiceCtx!.VoiceMode);
+        Assert.Empty(parentVoiceCtx.EmotionalMemoryContext);
         Assert.DoesNotContain("SECRET_VOICE_JOURNAL_BEST", parentVoiceCtx.FormattedContext);
         Assert.DoesNotContain("SECRET_VOICE_JOURNAL_DIFF", parentVoiceCtx.FormattedContext);
         Assert.DoesNotContain("I feel stressed about my homework", parentVoiceCtx.FormattedContext);

@@ -577,6 +577,15 @@ class MindCareAssistant(Agent):
         index = prepared.index_by_id(messages[-1].id)
 
         backend_context = self._session_context.formatted_context if self._session_context else ""
+        if (
+            self._mode == "child_buddy"
+            and self._session_context
+            and self._session_context.emotional_memory_context
+        ):
+            memory_context = safety.sanitize_untrusted_passage(
+                self._session_context.emotional_memory_context, 1200
+            )
+            backend_context = f"{backend_context}\n\n{memory_context}".strip()
         if self._conversation_context is not None:
             extra_ctx: list[str] = []
             if self._conversation_context.active_child_name:

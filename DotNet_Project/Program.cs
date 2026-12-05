@@ -114,6 +114,8 @@ builder.Services.AddScoped<IWellbeingReportValidator, WellbeingReportValidator>(
 builder.Services.AddScoped<IAIReportValidationService, AIReportValidationService>();
 builder.Services.AddScoped<IDailyWellbeingAnalysisService, DailyWellbeingAnalysisService>();
 builder.Services.AddHostedService<DailyWellbeingBackgroundService>();
+builder.Services.AddScoped<IEmotionalMemoryService, EmotionalMemoryService>();
+builder.Services.AddHostedService<EmotionalObservationRetentionService>();
 builder.Services.AddScoped<IAssessmentService, AssessmentService>();
 builder.Services.AddScoped<IChatService, ChatService>();
 builder.Services.AddScoped<IParentBuddyService, ParentBuddyService>();

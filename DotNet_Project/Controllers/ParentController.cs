@@ -23,7 +23,8 @@ public class ParentController(
     ISupportRequestService supportRequestService,
     IDailyWellbeingAnalysisService? dailyAnalysisService = null,
     IWellbeingReportDataService? reportDataService = null,
-    IParentGuidanceService? guidanceService = null) : Controller
+    IParentGuidanceService? guidanceService = null,
+    IEmotionalMemoryService? emotionalMemoryService = null) : Controller
 {
     private const string CredentialsTempDataKey = "ChildCredentials";
 
@@ -292,6 +293,25 @@ public class ParentController(
             .ThenByDescending(a => a.CreatedAt)
             .FirstOrDefaultAsync();
         return View(childProfile);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetEmotionalMemoryConsent(int childId, bool enabled)
+    {
+        var parentId = userManager.GetUserId(User)!;
+        var childProfile = await parentService.GetOwnedChildProfileAsync(parentId, childId);
+        if (childProfile is null)
+        {
+            var exists = await db.ChildProfiles.AnyAsync(c => c.Id == childId);
+            return exists ? Forbid() : NotFound();
+        }
+
+        if (emotionalMemoryService is null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        await emotionalMemoryService.SetConsentAsync(childProfile.Id, childConsent: false, enabled);
+        TempData["SuccessMessage"] = enabled
+            ? "Your consent is saved. Memory remains off until your child also agrees."
+            : "Your consent was withdrawn and saved voice observations were deleted.";
+        return RedirectToAction(nameof(ChildDetails), new { id = childId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]

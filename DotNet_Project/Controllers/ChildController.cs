@@ -17,7 +17,8 @@ public class ChildController(
     ISupportRequestService? supportRequestService = null,
     IDailyWellbeingAnalysisService? dailyAnalysisService = null,
     IWellbeingReportDataService? reportDataService = null,
-    IAIReportValidationService? aiValidationService = null) : Controller
+    IAIReportValidationService? aiValidationService = null,
+    IEmotionalMemoryService? emotionalMemoryService = null) : Controller
 {
     public async Task<IActionResult> Index()
     {
@@ -99,6 +100,45 @@ public class ChildController(
     public IActionResult Buddy() => View("~/Views/Child/Buddy.cshtml");
 
     public IActionResult VoiceBuddy() => View("~/Views/Child/VoiceBuddy.cshtml");
+
+    public async Task<IActionResult> EmotionalMemory(int page = 1)
+    {
+        var profile = await User.GetCurrentChildProfileAsync(db, userManager);
+        if (profile is null) return Forbid();
+
+        var snapshot = emotionalMemoryService is null
+            ? new EmotionalMemorySnapshot()
+            : await emotionalMemoryService.GetSnapshotAsync(profile.Id, page: page);
+        ViewBag.ChildAssented = profile.EmotionalMemoryChildAssentedAtUtc.HasValue;
+        ViewBag.ParentConsented = profile.EmotionalMemoryParentConsentedAtUtc.HasValue;
+        return View("~/Views/Child/EmotionalMemory.cshtml", snapshot);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetEmotionalMemoryConsent(bool enabled)
+    {
+        var profile = await User.GetCurrentChildProfileAsync(db, userManager);
+        if (profile is null || emotionalMemoryService is null) return Forbid();
+
+        await emotionalMemoryService.SetConsentAsync(profile.Id, childConsent: true, enabled);
+        TempData["EmotionalMemoryMessage"] = enabled
+            ? "Your choice is saved. Memory turns on only when your parent or guardian also agrees."
+            : "Emotional memory is off, and saved voice observations were deleted.";
+        return RedirectToAction(nameof(EmotionalMemory));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteVoiceObservation(int observationId)
+    {
+        var profile = await User.GetCurrentChildProfileAsync(db, userManager);
+        if (profile is null || emotionalMemoryService is null) return Forbid();
+
+        var deleted = await emotionalMemoryService.DeleteVoiceObservationAsync(profile.Id, observationId);
+        TempData["EmotionalMemoryMessage"] = deleted
+            ? "That voice observation was deleted."
+            : "That voice observation could not be found.";
+        return RedirectToAction(nameof(EmotionalMemory));
+    }
 
     public IActionResult Relaxation() => View("~/Views/Child/Relaxation.cshtml");
 

@@ -20,7 +20,8 @@ are in the repository's ASP.NET Core application.
   the child emotion engine.
 - For Child Buddy, combines bounded acoustic descriptions, optional local SER, verbal
   evidence, recent conversation context, and optional Gemini contextual interpretation.
-  Emotion outputs remain transient; SER is disabled by default.
+  Real-time cues remain transient. Optional long-term memory requires separate child
+  assent and parent/guardian consent; SER is disabled by default.
 
 ```mermaid
 flowchart LR
@@ -48,12 +49,17 @@ become emotion labels. Explicit child reports and corrections take precedence;
 contradictory evidence lowers certainty or leads to abstention, and SER cannot determine
 an emotional interpretation by itself. Missing evidence is not treated as neutral.
 Valence/arousal coordinates are optional and illustrative, not calibrated measures.
-Cues remain transient and are not exposed to Parent Buddy.
+Cues remain transient unless they pass the explicit opt-in persistence gate. Saved
+observations contain only a bounded state, source turn reference, evidence category,
+and timestamps; transcripts and audio are not copied. Parent Buddy does not receive
+the child emotional-memory context.
 
-The ASP.NET voice endpoints consumed by `MindCareApiClient` are documented as a proposed
-contract and are not yet implemented in the .NET application. The client degrades
-gracefully when those endpoints are unavailable; this Python service does not replace
-the main MindCare application or its data store.
+The ASP.NET application owns consent, persistence, timeline projections, corrections,
+and expiry. Python submits eligible Child Buddy cues through the session-authorized
+API and degrades gracefully when that API is unavailable. See
+[`V4_EMOTIONAL_MEMORY.md`](docs/V4_EMOTIONAL_MEMORY.md) for the policy and data-flow
+details. The Python service does not replace the main MindCare application or its data
+store.
 
 ## Local development
 

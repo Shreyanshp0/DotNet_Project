@@ -50,11 +50,18 @@
 - **Structured AI Memory & Summarization:** `AIMemoryService` extracts safe user-stated preferences/goals (`Inferred` vs `Confirmed`), generates bounded 30-day `ConversationSummary` entries for 6+ message threads, and exposes user-managed GET/PUT/DELETE memory endpoints (`/api/chat/memories`, `/api/parent-buddy/memories`).
 - **Role-Aware Floating Buddy Drawer:** `_FloatingBuddy.cshtml` + `floating-buddy.js`.
 
-### 6. Support Requests & Safety
+### 6. Optional Child-Only Emotional Memory (Phase 4)
+- Default-off opt-in requiring both the child’s assent and linked parent/guardian consent, with controls on the Child space and Parent child-details page.
+- Child Buddy may receive a bounded 30-day timeline projection of existing mood check-ins, explicit journal emotion selections, assessment results, and eligible voice observations. Raw journal prose, transcript, and audio are not added to this timeline.
+- New voice observations are stored as explicit self-reports or tentative inferences, deduplicated by session/turn, correctable/deletable, and physically removed after 30 days. Revoking either consent deletes stored voice observations.
+- Parent Buddy receives no new emotional-memory context. The child-facing timeline keeps source types distinct, requires three reporting days before stating a repeated explicit pattern, and does not infer feelings from missing data.
+- See [Phase 4 emotional memory design](docs/V4_EMOTIONAL_MEMORY.md).
+
+### 7. Support Requests & Safety
 - **Child Support Requests:** `POST /Child/CreateSupportRequest` with rapid-duplicate guard.
 - **Parent Support Management:** `/Parent/SupportRequests?childId={id}` and `/Parent/SupportHistory`.
 
-### 7. Voice Agent Backend Adaptation (Phase A — `voice-agent/`)
+### 8. Voice Agent Backend Adaptation (Phase A — `voice-agent/`)
 - Adapted Python LiveKit voice-agent backend (`MindCareAssistant`, `MindCareVoiceIntelligence`, `MindCareApiClient`, `safety.py`, `mindcare_prompts.py`, and secured `/mindcare/*` FastAPI routes) supporting `child_buddy` and `parent_buddy` modes in English, Hindi, and Hinglish. See [MINDCARE_VOICE_AGENT_PHASE_A.md](file:///home/shreyanshp0/Shared/DotNet_Project/DotNet_Project/docs/MINDCARE_VOICE_AGENT_PHASE_A.md).
 
 ---
@@ -68,7 +75,7 @@ DotNet_Project.slnx
 │   ├── Data/
 │   │   ├── ApplicationDbContext.cs
 │   │   ├── DbSeeder.cs
-│   │   └── Migrations/       # 9 SQLite EF Core migrations
+│   │   └── Migrations/       # EF Core migrations generated with SQLite provider
 │   ├── DTOs/                 # Request/response, AI context, Action Plan, and AI Memory DTOs
 │   ├── Filters/              # MustChangePasswordFilter
 │   ├── Models/               # Identity, wellbeing, action plan, and AI memory entities
@@ -77,7 +84,7 @@ DotNet_Project.slnx
 │   ├── Views/                # Razor views & shared layout/partials
 │   └── wwwroot/              # Custom CSS & JS
 ├── DotNet_Project.Tests/     # xUnit + WebApplicationFactory automated test suite
-├── docs/                     # Phase 0–3 & Voice Phase A architecture and implementation docs
+├── docs/                     # Phase 0–4 & Voice Phase A architecture and implementation docs
 └── voice-agent/              # Adapted Python LiveKit + Sarvam + Gemini + FastAPI voice backend
 ```
 
@@ -99,6 +106,7 @@ Current SQLite migrations in `DotNet_Project/Data/Migrations/`:
 9. `20261130143704_AddAIMemoryItems`
 10. `20261130171432_AddVoiceSessions`
 11. `20261130174019_AddVoiceSessionConversationId`
+12. `20261205190130_AddEmotionalMemory`
 
 ---
 
@@ -220,4 +228,4 @@ cd voice-agent
 source .venv/bin/activate
 python -m pytest
 ```
-Includes **239** offline unit and FastAPI integration tests covering English/Hindi/Hinglish switching, Child/Parent prompt separation, safety classification (`112`/`1098`), RAG sanitization, multimodal emotion fusion, acoustic analysis, optional SER, and service-token auth.
+Includes **243** offline unit and FastAPI integration tests covering English/Hindi/Hinglish switching, Child/Parent prompt separation, safety classification (`112`/`1098`), RAG sanitization, multimodal emotion fusion, acoustic analysis, optional SER, emotional memory, and service-token auth.

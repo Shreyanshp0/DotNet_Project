@@ -10,6 +10,8 @@ public class ChildProfile
     public string? Gender { get; set; }
     public string? GradeOrAgeGroup { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? EmotionalMemoryChildAssentedAtUtc { get; set; }
+    public DateTime? EmotionalMemoryParentConsentedAtUtc { get; set; }
     public ApplicationUser ChildUser { get; set; } = null!;
     public ApplicationUser ParentUser { get; set; } = null!;
     public ICollection<MoodEntry> MoodEntries { get; set; } = new List<MoodEntry>();
@@ -19,4 +21,5 @@ public class ChildProfile
     public ICollection<ExerciseSession> ExerciseSessions { get; set; } = new List<ExerciseSession>();
     public ICollection<WeeklyInsight> WeeklyInsights { get; set; } = new List<WeeklyInsight>();
     public ICollection<DailyWellbeingReport> DailyWellbeingReports { get; set; } = new List<DailyWellbeingReport>();
+    public ICollection<EmotionalObservation> EmotionalObservations { get; set; } = new List<EmotionalObservation>();
 }
