@@ -26,7 +26,11 @@ from livekit.plugins import silero
 from apps.agent import mindcare_prompts, prompts, providers
 from apps.agent.assistant import SalesAssistant
 from apps.agent.emotion.acoustic_analyzer import AsyncAcousticProcessor
+from apps.agent.emotion.baseline_manager import AcousticBaselineManager
+from apps.agent.emotion.emotion_config import EmotionConfig
 from apps.agent.emotion.emotion_engine import EmotionIntelligenceEngine
+from apps.agent.emotion.ser_config import SERConfig
+from apps.agent.emotion.speech_emotion_provider import get_ser_provider
 from apps.agent.intelligence import CallerTurn, LiveIntelligence
 from apps.agent.latency import stage_latencies
 from apps.agent.memory import ConversationMemory
@@ -41,6 +45,7 @@ from packages.core.leads.store import LeadStore
 
 load_dotenv(ROOT / ".env")
 logger = logging.getLogger("sales-agent")
+_ACOUSTIC_BASELINES = AcousticBaselineManager()
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -245,7 +250,9 @@ async def mindcare_entrypoint(ctx: JobContext) -> None:
     analysis_client = providers.build_analysis_client(settings)
     emotion_engine = (
         EmotionIntelligenceEngine(
-            analyze=providers.build_emotion_analyzer(settings, analysis_client)
+            analyze=providers.build_emotion_analyzer(settings, analysis_client),
+            config=EmotionConfig(ser_min_confidence=settings.ser_min_confidence),
+            baseline_manager=_ACOUSTIC_BASELINES,
         )
         if mode == "child_buddy"
         else None
@@ -255,11 +262,33 @@ async def mindcare_entrypoint(ctx: JobContext) -> None:
         api_client=api_client,
         session_id=session_id,
         mode=mode,
+        user_id=user_id,
+        child_profile_id=child_profile_id,
         on_update=lambda snapshot: publish("mindcare_intelligence", snapshot),
         emotion_engine=emotion_engine,
+        ser_wait_timeout_s=settings.ser_timeout_seconds + 0.25,
+    )
+    ser_provider = (
+        get_ser_provider(
+            SERConfig(
+                model_id=settings.ser_model_id,
+                revision=settings.ser_model_revision,
+                device=settings.ser_device,
+                timeout_seconds=settings.ser_timeout_seconds,
+                min_audio_duration_ms=settings.ser_min_audio_duration_ms,
+                max_audio_duration_ms=settings.ser_max_audio_duration_ms,
+                min_confidence=settings.ser_min_confidence,
+            )
+        )
+        if mode == "child_buddy" and settings.ser_enabled
+        else None
     )
     acoustic_processor = (
-        AsyncAcousticProcessor(on_observation=intelligence.record_acoustic_observation)
+        AsyncAcousticProcessor(
+            on_observation=intelligence.record_acoustic_observation,
+            ser_provider=ser_provider,
+            on_ser_prediction=intelligence.record_ser_prediction,
+        )
         if mode == "child_buddy"
         else None
     )
@@ -334,8 +363,22 @@ async def mindcare_entrypoint(ctx: JobContext) -> None:
             speaker = "caller" if item.role == "user" else "agent"
             run_in_background(intelligence.record(item.id, speaker, text, assistant.language.value))
             if item.role == "user":
-                assistant.finalize_turn_audio(item.id, word_count=len(text.split()))
-                intelligence.submit(VoiceTurn(item.id, text, last_agent_message))
+                acoustic_pending = assistant.finalize_turn_audio(
+                    item.id,
+                    word_count=len(text.split()),
+                    language=assistant.language.value,
+                )
+                intelligence.submit(
+                    VoiceTurn(
+                        item.id,
+                        text,
+                        last_agent_message,
+                        acoustic_pending,
+                        acoustic_pending
+                        and acoustic_processor is not None
+                        and acoustic_processor.ser_enabled,
+                    )
+                )
             else:
                 last_agent_message = text
         stages = stage_latencies(item.role, item.metrics)

@@ -8,6 +8,7 @@ import time
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from apps.agent.emotion.acoustic_analyzer import (
     AcousticAnalyzer,
@@ -16,7 +17,8 @@ from apps.agent.emotion.acoustic_analyzer import (
 )
 from apps.agent.emotion.acoustic_config import AcousticConfig
 from apps.agent.emotion.acoustic_models import AcousticObservation
-from apps.agent.mindcare_intelligence import MindCareVoiceIntelligence
+from apps.agent.emotion.baseline_manager import AcousticBaselineManager
+from apps.agent.mindcare_intelligence import MindCareVoiceIntelligence, VoiceTurn
 
 
 def _sine_pcm16(
@@ -135,6 +137,7 @@ def test_background_white_noise_unvoiced():
     # Unvoiced white noise should not yield a spurious pitch
     assert obs.pitch_mean_hz is None
     assert obs.analysis_quality == "partial"
+    assert obs.speech_duration_ms == 0.0
 
 
 def test_mixed_speech_and_pauses():
@@ -178,10 +181,125 @@ def test_output_contract_and_no_emotion_fields():
     obs = AcousticAnalyzer().analyze(_sine_pcm16(220.0, 1.0), 16000)
     data = obs.model_dump()
     assert data["schema_version"] == "1.0"
+    assert data["feature_version"] == "2.0"
     assert data["analysis_type"] == "acoustic_observation"
     for forbidden in ("emotion", "mood", "transcript", "sad", "happy", "angry", "anxious"):
         assert forbidden not in data
     json.dumps(data)
+
+
+def test_spectral_mfcc_energy_and_pause_summaries():
+    analyzer = AcousticAnalyzer()
+    pcm = (
+        _sine_pcm16(220.0, 0.5)
+        + _silence_pcm16(0.3)
+        + _sine_pcm16(260.0, 0.5)
+        + _silence_pcm16(0.6)
+        + _sine_pcm16(230.0, 0.5)
+    )
+    obs = analyzer.analyze(pcm, 16000)
+
+    assert obs.analysis_quality == "good"
+    assert len(obs.mfcc_mean or []) == 8
+    assert len(obs.mfcc_std or []) == 8
+    assert obs.spectral_centroid_hz is not None
+    assert obs.spectral_bandwidth_hz is not None
+    assert obs.spectral_rolloff_hz is not None
+    assert obs.spectral_flux is not None
+    assert obs.zero_crossing_rate is not None
+    assert obs.speech_rms_energy_median is not None
+    assert obs.pause_duration_p50_ms is not None
+    assert obs.pause_duration_p90_ms is not None
+    assert all(np.isfinite(value) for value in (obs.mfcc_mean or []) + (obs.mfcc_std or []))
+
+
+def test_clipped_and_malformed_audio_are_not_good_quality():
+    analyzer = AcousticAnalyzer()
+    clipped = analyzer.analyze(_sine_pcm16(220.0, 1.0, amplitude=1.5), 16000)
+    assert clipped.analysis_quality == "partial"
+    assert clipped.clipped_sample_ratio is not None
+    assert clipped.clipped_sample_ratio > 0.01
+    assert "clipping" in clipped.quality_reasons
+    assert analyzer.analyze(b"\x00\x01\x02", 16000).analysis_quality == "insufficient"
+
+
+def test_observation_rejects_out_of_range_ratios():
+    with pytest.raises(ValidationError):
+        AcousticObservation(voiced_frame_ratio=1.1)
+    with pytest.raises(ValidationError):
+        AcousticObservation(mfcc_mean=[0.1, 0.2], mfcc_std=[0.1])
+
+
+def test_baseline_requires_multiple_good_observations_and_rejects_outliers():
+    manager = AcousticBaselineManager()
+
+    def observation(energy: float, quality: str = "good") -> AcousticObservation:
+        return AcousticObservation(
+            speech_duration_ms=1000.0,
+            rms_energy_mean=energy,
+            pitch_median_hz=220.0,
+            pitch_std_hz=18.0,
+            analysis_quality=quality,
+        )
+
+    for _ in range(2):
+        manager.record("session-a", observation(0.04))
+    assert manager.get_baseline("session-a") is None
+
+    manager.record("session-a", observation(0.04))
+    baseline = manager.get_baseline("session-a")
+    assert baseline is not None and baseline.scope == "session"
+    assert baseline.sample_count == 3
+
+    assert manager.record("session-a", observation(0.5)) is False
+    assert manager.record("session-a", observation(0.04, "partial")) is False
+    assert manager.get_baseline("session-a").observation.rms_energy_mean == pytest.approx(0.04)
+
+
+def test_personalized_baseline_is_identity_isolated_and_expires():
+    manager = AcousticBaselineManager(personalized_ttl_s=20, session_ttl_s=5)
+    obs = AcousticObservation(
+        speech_duration_ms=1000.0,
+        rms_energy_mean=0.04,
+        analysis_quality="good",
+    )
+    for _ in range(3):
+        manager.record(
+            "session-a", obs, user_id="tenant-a", child_profile_id=12, now=0.0
+        )
+
+    cross_session = manager.get_baseline(
+        "session-b", user_id="tenant-a", child_profile_id=12, now=1.0
+    )
+    assert cross_session is not None and cross_session.scope == "personalized"
+    assert manager.get_baseline(
+        "session-b", user_id="tenant-b", child_profile_id=12, now=1.0
+    ) is None
+    assert manager.get_baseline(
+        "session-a", user_id="tenant-a", child_profile_id=12, now=30.0
+    ) is None
+
+
+def test_baseline_updates_gradually_and_can_be_reset():
+    manager = AcousticBaselineManager()
+
+    def observation(energy: float) -> AcousticObservation:
+        return AcousticObservation(
+            speech_duration_ms=1000.0,
+            rms_energy_mean=energy,
+            analysis_quality="good",
+        )
+
+    for _ in range(3):
+        manager.record("session-a", observation(0.04))
+    for _ in range(15):
+        manager.record("session-a", observation(0.05))
+    baseline = manager.get_baseline("session-a")
+    assert baseline is not None
+    assert baseline.observation.rms_energy_mean == pytest.approx(0.05)
+
+    manager.reset_session("session-a")
+    assert manager.get_baseline("session-a") is None
 
 
 # --- Reliability & async processor ---
@@ -234,6 +352,26 @@ async def test_async_processor_timeout():
     await proc.close(timeout=0.5)
     assert proc.timeout_count == 1
     assert proc.latest_observation is None
+
+
+async def test_acoustic_observation_is_matched_to_its_turn():
+    intel = MindCareVoiceIntelligence(
+        analyze=None, api_client=None, session_id="s1", mode="child_buddy"
+    )
+    stale = AcousticObservation(rms_energy_mean=0.02, analysis_quality="good")
+    current = AcousticObservation(rms_energy_mean=0.08, analysis_quality="good")
+    intel.record_acoustic_observation("previous-turn", stale)
+
+    async def record_current() -> None:
+        await asyncio.sleep(0.01)
+        intel.record_acoustic_observation("current-turn", current)
+
+    recorder = asyncio.create_task(record_current())
+    matched = await intel._acoustic_observation_for_turn(
+        VoiceTurn("current-turn", "Hello", "", acoustic_pending=True)
+    )
+    await recorder
+    assert matched == current
 
 
 async def test_concurrent_sessions():

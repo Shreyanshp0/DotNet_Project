@@ -25,7 +25,15 @@ class AcousticConfig:
     # Silence / pause detection
     silence_rms_threshold: float = 0.01
     min_pause_duration_ms: float = 150.0
+    vad_noise_multiplier: float = 2.5
+    min_voiced_frame_ratio: float = 0.15
+    max_clipped_sample_ratio: float = 0.01
+
+    # Bounded spectral summaries; no per-frame feature matrices are retained.
+    mfcc_count: int = 8
+    mel_filter_count: int = 24
+    spectral_rolloff_ratio: float = 0.85
 
     # Execution & bounded concurrency
-    analysis_timeout_s: float = 0.5
+    analysis_timeout_s: float = 1.0
     max_queue_size: int = 8

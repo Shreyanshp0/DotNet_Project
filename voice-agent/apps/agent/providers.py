@@ -156,7 +156,7 @@ _EMOTION_INTERPRETATION_INSTRUCTIONS = """\
 You interpret tentative conversational emotion cues for MindCare Child Buddy (English, Hindi, Hinglish).
 Input is JSON with transcript, optional acoustic_summary (never raw audio), and recent_turns.
 Rules:
-- Choose one possible_state from: sadness, excitement, frustration, nervousness, neutral, uncertain.
+- Choose one possible_state from: sadness, happiness, anger, excitement, frustration, nervousness, neutral, uncertain.
 - Never diagnose clinical conditions or claim certainty.
 - Account for negation, past-tense stories, sarcasm, questions about emotions, and child corrections.
 - Set possible_sarcasm=true if positive words (e.g. 'excellent', 'great', 'wonderful') appear to mock a tough situation, contradict recent_turns, or are delivered with flat/low energy or pitch variation.

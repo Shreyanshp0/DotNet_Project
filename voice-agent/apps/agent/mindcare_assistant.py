@@ -152,15 +152,23 @@ class MindCareAssistant(Agent):
 
         return Agent.default.stt_node(self, _tap_audio(), model_settings)
 
-    def finalize_turn_audio(self, turn_id: str, word_count: int | None = None) -> None:
-        """Submit the accumulated turn audio for non-blocking acoustic analysis."""
+    def finalize_turn_audio(
+        self, turn_id: str, word_count: int | None = None, language: str = "en"
+    ) -> bool:
+        """Submit finalized audio and report whether this turn has pending analysis."""
         if self._acoustic_processor is None or self._audio_buffer is None:
-            return
+            return False
         pcm_bytes, sr, ch = self._audio_buffer.take_bytes()
         if pcm_bytes:
-            self._acoustic_processor.submit(
-                turn_id, pcm_bytes, sr, num_channels=ch, word_count=word_count
+            return self._acoustic_processor.submit(
+                turn_id,
+                pcm_bytes,
+                sr,
+                num_channels=ch,
+                word_count=word_count,
+                language=language,
             )
+        return False
 
     async def load_backend_context(self) -> None:
         """Fetch authorized session context and role-scoped memory from MindCare ASP.NET API."""

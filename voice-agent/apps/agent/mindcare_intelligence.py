@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -19,6 +19,7 @@ from apps.agent.emotion.emotion_models import (
     EmotionCueObservation,
     TranscriptInput,
 )
+from apps.agent.emotion.ser_models import SERPrediction
 from apps.agent.emotion.response_adapter import adapt_response_guidance
 from apps.agent.emotion.telemetry import EmotionTelemetry
 from apps.agent.mindcare_client import AgentMode, MindCareApiClient, VoiceSessionMetadata
@@ -57,6 +58,8 @@ class VoiceTurn:
     id: str
     text: str
     agent_said: str
+    acoustic_pending: bool = False
+    ser_pending: bool = False
 
 
 def verify_observations(
@@ -83,10 +86,16 @@ class MindCareVoiceIntelligence:
         mode: AgentMode,
         on_update: Callable[[dict], None] | None = None,
         emotion_engine: EmotionIntelligenceEngine | None = None,
+        user_id: str | None = None,
+        child_profile_id: int | None = None,
+        ser_wait_timeout_s: float = 2.5,
     ) -> None:
         self._analyze = analyze
         self._api = api_client
         self._session_id = session_id
+        self._user_id = user_id
+        self._child_profile_id = child_profile_id
+        self._ser_wait_timeout_s = ser_wait_timeout_s
         self._mode = mode
         self._on_update = on_update
         self._emotion_engine = emotion_engine if mode == "child_buddy" else None
@@ -103,6 +112,11 @@ class MindCareVoiceIntelligence:
         self.explicit_support_request = False
         self.needs_follow_up = False
         self.latest_acoustic_observation: AcousticObservation | None = None
+        self._latest_acoustic_turn_id: str | None = None
+        self._acoustic_observations: OrderedDict[str, AcousticObservation] = OrderedDict()
+        self._acoustic_events: dict[str, asyncio.Event] = {}
+        self._ser_predictions: OrderedDict[str, SERPrediction] = OrderedDict()
+        self._ser_events: dict[str, asyncio.Event] = {}
         self.latest_emotion_cue: EmotionCueObservation | None = None
         self.emotion_history: deque[EmotionCueObservation] = deque(maxlen=4)
 
@@ -126,8 +140,31 @@ class MindCareVoiceIntelligence:
     def record_acoustic_observation(
         self, turn_id: str, observation: AcousticObservation
     ) -> None:
-        """Keep the latest acoustic observation in transient session state only (no DB/emotion)."""
+        """Keep the observation transient and associate it with its source turn."""
         self.latest_acoustic_observation = observation
+        if turn_id:
+            self._latest_acoustic_turn_id = turn_id
+            self._acoustic_observations[turn_id] = observation
+            self._acoustic_observations.move_to_end(turn_id)
+            event = self._acoustic_events.get(turn_id)
+            if event is not None:
+                event.set()
+            while len(self._acoustic_observations) > 128:
+                expired_turn_id, _ = self._acoustic_observations.popitem(last=False)
+                self._acoustic_events.pop(expired_turn_id, None)
+
+    def record_ser_prediction(self, turn_id: str, prediction: SERPrediction) -> None:
+        """Keep the model result transient and associate it with its source turn."""
+        if not turn_id:
+            return
+        self._ser_predictions[turn_id] = prediction
+        self._ser_predictions.move_to_end(turn_id)
+        event = self._ser_events.get(turn_id)
+        if event is not None:
+            event.set()
+        while len(self._ser_predictions) > 128:
+            expired_turn_id, _ = self._ser_predictions.popitem(last=False)
+            self._ser_events.pop(expired_turn_id, None)
 
     async def start(self) -> None:
         self._worker = asyncio.create_task(self._run())
@@ -149,6 +186,9 @@ class MindCareVoiceIntelligence:
     def submit(self, turn: VoiceTurn) -> None:
         if turn.id and turn.id in self._submitted_turn_ids:
             return
+        if self._latest_acoustic_turn_id != turn.id:
+            self.latest_acoustic_observation = None
+            self._latest_acoustic_turn_id = None
         if turn.id:
             self._submitted_turn_ids.append(turn.id)
         self._queue.put_nowait(turn)
@@ -178,11 +218,6 @@ class MindCareVoiceIntelligence:
                 notes.append(
                     f"Observed voice/tone cue: {cue.possible_state}{sarc}, confidence={cue.confidence:.2f}, uncertainty={cue.uncertainty}."
                 )
-            elif self.latest_acoustic_observation is not None and self.latest_acoustic_observation.analysis_quality != "insufficient":
-                notes.append(
-                    f"Acoustic snapshot: duration={int(self.latest_acoustic_observation.duration_ms)}ms, "
-                    f"energy={self.latest_acoustic_observation.rms_energy_mean}, pitch_std={self.latest_acoustic_observation.pitch_std_hz}."
-                )
             if self._suggested_activities:
                 notes.append(
                     f"Avoid repeating recently suggested activities: {', '.join(self._suggested_activities)}."
@@ -192,11 +227,6 @@ class MindCareVoiceIntelligence:
                 sarc_note = " (possible sarcasm/self-mockery)" if cue.possible_sarcasm else ""
                 notes.append(
                     f"Observed voice/tone cue: {cue.possible_state}{sarc_note}, confidence={cue.confidence:.2f}, uncertainty={cue.uncertainty}."
-                )
-            elif self.latest_acoustic_observation is not None:
-                notes.append(
-                    f"Observed acoustic measurement: quality={self.latest_acoustic_observation.analysis_quality}, "
-                    f"energy={self.latest_acoustic_observation.rms_energy_mean}, pitch_std={self.latest_acoustic_observation.pitch_std_hz}."
                 )
         return "\n".join(notes)
 
@@ -217,9 +247,16 @@ class MindCareVoiceIntelligence:
             self._worker.cancel()
         self.latest_emotion_cue = None
         self.latest_acoustic_observation = None
+        self._latest_acoustic_turn_id = None
+        self._acoustic_observations.clear()
+        self._acoustic_events.clear()
         self._recent_turns.clear()
         if self._emotion_engine is not None:
-            self._emotion_engine.clear_session(self._session_id)
+            self._emotion_engine.clear_session(
+                self._session_id,
+                user_id=self._user_id,
+                child_profile_id=self._child_profile_id,
+            )
         if self._api is not None:
             await self._api.close_session(self._session_id, metadata=metadata)
 
@@ -283,15 +320,20 @@ class MindCareVoiceIntelligence:
 
         if self._emotion_engine is not None and self._mode == "child_buddy":
             recent = list(self._recent_turns)
+            acoustic_observation = await self._acoustic_observation_for_turn(batch[-1])
+            ser_prediction = await self._ser_prediction_for_turn(batch[-1])
             started = time.perf_counter()
             cue = await self._emotion_engine.evaluate(
                 EmotionAnalysisInput(
                     session_id=self._session_id,
+                    user_id=self._user_id,
+                    child_profile_id=self._child_profile_id,
                     source_turn_id=batch[-1].id,
                     transcript=TranscriptInput(
                         text=caller_text, language=detected_language, is_final=True
                     ),
-                    acoustic_observations=self.latest_acoustic_observation,
+                    acoustic_observations=acoustic_observation,
+                    ser_prediction=ser_prediction,
                     recent_turns=recent,
                 )
             )
@@ -302,7 +344,9 @@ class MindCareVoiceIntelligence:
             self.telemetry.record_stage("emotion", cue.possible_state, elapsed_ms)
 
             # Consume acoustic observation once so stale audio isn't reused on future turns.
-            self.latest_acoustic_observation = None
+            if self._latest_acoustic_turn_id == batch[-1].id:
+                self.latest_acoustic_observation = None
+                self._latest_acoustic_turn_id = None
             if any("corrected" in v.lower() for v in cue.evidence.verbal):
                 self._corrected_recently = True
                 self.latest_emotion_cue = None
@@ -324,3 +368,41 @@ class MindCareVoiceIntelligence:
                         speaker="child", text=turn.text, session_id=self._session_id
                     )
                 )
+
+    async def _acoustic_observation_for_turn(
+        self, turn: VoiceTurn
+    ) -> AcousticObservation | None:
+        if not turn.acoustic_pending or not turn.id:
+            return None
+        observation = self._acoustic_observations.pop(turn.id, None)
+        if observation is not None:
+            self._acoustic_events.pop(turn.id, None)
+            return observation
+
+        ready = self._acoustic_events.setdefault(turn.id, asyncio.Event())
+        try:
+            await asyncio.wait_for(ready.wait(), timeout=1.0)
+        except asyncio.TimeoutError:
+            logger.debug("acoustic observation unavailable for turn=%s", turn.id)
+            self._acoustic_events.pop(turn.id, None)
+            return None
+        self._acoustic_events.pop(turn.id, None)
+        return self._acoustic_observations.pop(turn.id, None)
+
+    async def _ser_prediction_for_turn(self, turn: VoiceTurn) -> SERPrediction | None:
+        if not turn.ser_pending or not turn.id:
+            return None
+        prediction = self._ser_predictions.pop(turn.id, None)
+        if prediction is not None:
+            self._ser_events.pop(turn.id, None)
+            return prediction
+
+        ready = self._ser_events.setdefault(turn.id, asyncio.Event())
+        try:
+            await asyncio.wait_for(ready.wait(), timeout=self._ser_wait_timeout_s)
+        except asyncio.TimeoutError:
+            logger.debug("SER prediction unavailable for turn=%s", turn.id)
+            self._ser_events.pop(turn.id, None)
+            return None
+        self._ser_events.pop(turn.id, None)
+        return self._ser_predictions.pop(turn.id, None)

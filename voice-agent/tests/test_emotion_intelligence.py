@@ -9,6 +9,7 @@ import pytest
 
 from apps.agent import safety
 from apps.agent.emotion.acoustic_models import AcousticObservation
+from apps.agent.emotion.baseline_manager import AcousticBaselineManager
 from apps.agent.emotion.emotion_config import EmotionConfig
 from apps.agent.emotion.emotion_engine import EmotionIntelligenceEngine
 from apps.agent.emotion.emotion_models import (
@@ -169,17 +170,34 @@ async def test_acoustic_missing_poor_silent_and_conflict():
     assert silent_conflict.uncertainty == "high"
 
 
-async def test_acoustic_baseline_relative_changes_and_missing_pitch():
-    engine = EmotionIntelligenceEngine()
-    # Turn 1 sets session baseline
+async def test_partial_acoustics_are_not_forwarded_to_context_provider():
+    requests: list[dict] = []
+
+    async def capture(request: str) -> GeminiEmotionInterpretation:
+        requests.append(json.loads(request))
+        return GeminiEmotionInterpretation()
+
+    engine = EmotionIntelligenceEngine(analyze=capture)
     await engine.evaluate(
         EmotionAnalysisInput(
+            session_id="partial-audio",
+            transcript=TranscriptInput(text="I had a quiet day."),
+            acoustic_observations=_good_acoustic(analysis_quality="partial"),
+        )
+    )
+    assert len(requests) == 1
+    assert requests[0]["acoustic_summary"] is None
+
+
+async def test_acoustic_baseline_relative_changes_and_missing_pitch():
+    engine = EmotionIntelligenceEngine()
+    for _ in range(3):
+        await engine.evaluate(EmotionAnalysisInput(
             session_id="s-base",
             transcript=TranscriptInput(text="We played cricket today.", language="en"),
             acoustic_observations=_good_acoustic(rms_energy_mean=0.03, speaking_rate_wpm=120.0),
-        )
-    )
-    # Turn 2 has higher energy, faster rate, long pause, and missing pitch
+        ))
+    # A baseline-relative deviation is reported without classifying the acoustic feature.
     res = await engine.evaluate(
         EmotionAnalysisInput(
             session_id="s-base",
@@ -196,6 +214,38 @@ async def test_acoustic_baseline_relative_changes_and_missing_pitch():
     assert "baseline" in joined
     assert "pause" in joined
     assert "Pitch could not be reliably estimated" in joined
+
+
+async def test_personalized_baseline_is_used_but_child_correction_wins():
+    manager = AcousticBaselineManager()
+    engine = EmotionIntelligenceEngine(baseline_manager=manager)
+    for _ in range(3):
+        await engine.evaluate(
+            EmotionAnalysisInput(
+                session_id="session-one",
+                user_id="tenant-one",
+                child_profile_id=7,
+                transcript=TranscriptInput(text="We played outside."),
+                acoustic_observations=_good_acoustic(
+                    rms_energy_mean=0.04, speech_rms_energy_median=0.04
+                ),
+            )
+        )
+
+    result = await engine.evaluate(
+        EmotionAnalysisInput(
+            session_id="session-two",
+            user_id="tenant-one",
+            child_profile_id=7,
+            transcript=TranscriptInput(text="No, I'm not sad, actually I'm fine."),
+            acoustic_observations=_good_acoustic(
+                rms_energy_mean=0.01, speech_rms_energy_median=0.01
+            ),
+        )
+    )
+    assert result.possible_state == "neutral"
+    assert result.requires_clarification is False
+    assert any("child's established baseline" in item for item in result.evidence.acoustic)
 
 
 # --- Multilingual ---
@@ -352,20 +402,20 @@ from apps.agent.emotion.response_adapter import adapt_response_guidance
 
 async def test_sarcastic_positive_utterance_with_flat_acoustics_and_guidance():
     engine = EmotionIntelligenceEngine()
-    # Turn 1 sets normal session baseline
-    await engine.evaluate(
-        EmotionAnalysisInput(
-            session_id="sarc-1",
-            transcript=TranscriptInput(text="Hi Buddy, I am ready to talk."),
-            acoustic_observations=AcousticObservation(
-                duration_ms=1500,
-                speech_duration_ms=1200,
-                rms_energy_mean=0.10,
-                pitch_std_hz=25.0,
-                analysis_quality="good",
-            ),
+    for _ in range(3):
+        await engine.evaluate(
+            EmotionAnalysisInput(
+                session_id="sarc-1",
+                transcript=TranscriptInput(text="Hi Buddy, I am ready to talk."),
+                acoustic_observations=AcousticObservation(
+                    duration_ms=1500,
+                    speech_duration_ms=1200,
+                    rms_energy_mean=0.10,
+                    pitch_std_hz=25.0,
+                    analysis_quality="good",
+                ),
+            )
         )
-    )
     # Turn 2: Child sarcastically says "Oh, it was excellent." with flat pitch & low energy
     cue = await engine.evaluate(
         EmotionAnalysisInput(

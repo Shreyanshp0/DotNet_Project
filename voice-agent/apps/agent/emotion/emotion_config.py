@@ -21,3 +21,9 @@ class EmotionConfig:
     speech_rate_delta_ratio: float = 0.25
     energy_delta_ratio: float = 0.40
     long_pause_ms: float = 600.0
+
+    # SER is weak supporting evidence and cannot independently create high confidence.
+    ser_min_confidence: float = 0.55
+    ser_conflict_penalty: float = 0.08
+    ser_state_confidence_cap: float = 0.45
+    ser_reliability_weight: float = 0.45

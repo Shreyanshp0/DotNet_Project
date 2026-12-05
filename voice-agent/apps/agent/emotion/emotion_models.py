@@ -7,9 +7,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from apps.agent.emotion.acoustic_models import AcousticObservation
+from apps.agent.emotion.ser_models import SERPrediction
 
 PossibleState = Literal[
     "sadness",
+    "happiness",
+    "anger",
     "excitement",
     "frustration",
     "nervousness",
@@ -42,15 +45,19 @@ class ConversationTurnContext(BaseModel):
 class EmotionAnalysisInput(BaseModel):
     schema_version: str = "1.0"
     session_id: str
+    user_id: str | None = Field(default=None, max_length=120)
+    child_profile_id: int | None = Field(default=None, gt=0)
     source_turn_id: str | None = None
     transcript: TranscriptInput = Field(default_factory=TranscriptInput)
     acoustic_observations: AcousticObservation | None = None
+    ser_prediction: SERPrediction | None = None
     recent_turns: list[ConversationTurnContext] = Field(default_factory=list)
 
 
 class EvidenceBundle(BaseModel):
     verbal: list[str] = Field(default_factory=list, max_length=4)
     acoustic: list[str] = Field(default_factory=list, max_length=4)
+    ser: list[str] = Field(default_factory=list, max_length=4)
     contextual: list[str] = Field(default_factory=list, max_length=4)
 
 

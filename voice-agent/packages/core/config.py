@@ -2,7 +2,9 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,6 +67,22 @@ class Settings(BaseSettings):
     mindcare_store_raw_audio: bool = False
     mindcare_transcript_retention_days: int = 30
     rate_limit_per_minute: int = 60
+
+    # Optional, local-only child-mode speech emotion recognition
+    ser_enabled: bool = False
+    ser_model_id: str = "superb/wav2vec2-base-superb-er"
+    ser_model_revision: str = "441a7599c3b22107314dcbd9166621c5c83f2cc5"
+    ser_device: Literal["auto", "cpu", "cuda"] = "cpu"
+    ser_timeout_seconds: float = Field(default=2.0, gt=0.0, le=30.0)
+    ser_min_audio_duration_ms: int = Field(default=1200, gt=0, le=30000)
+    ser_max_audio_duration_ms: int = Field(default=8000, gt=0, le=30000)
+    ser_min_confidence: float = Field(default=0.55, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_ser_audio_window(self) -> "Settings":
+        if self.ser_min_audio_duration_ms >= self.ser_max_audio_duration_ms:
+            raise ValueError("SER_MIN_AUDIO_DURATION_MS must be below SER_MAX_AUDIO_DURATION_MS.")
+        return self
 
     def require(self, *names: str) -> None:
         """Fail at startup, naming every missing variable."""

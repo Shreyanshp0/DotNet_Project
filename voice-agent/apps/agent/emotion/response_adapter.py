@@ -11,6 +11,14 @@ _TONE_GUIDANCE = {
         "Tone note: The child may be feeling low. Respond with extra warmth and gentle "
         "validation, avoid jumping straight to advice, and check in softly if helpful."
     ),
+    "happiness": (
+        "Tone note: The child may be feeling happy. Share their positive moment warmly "
+        "without assuming more than they said."
+    ),
+    "anger": (
+        "Tone note: The child may be feeling angry. Stay calm, acknowledge their words, "
+        "and offer space rather than arguing or escalating."
+    ),
     "frustration": (
         "Tone note: The child may be feeling frustrated. Acknowledge the effort warmly, "
         "avoid sounding pushy, and offer a small, optional next step."
